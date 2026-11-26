@@ -2329,22 +2329,21 @@ function BookingTools() {
           </div>
         </section>
         <section className="panel booking-preview-card">
-          <span>{published ? "Booking link" : "Unpublished"}</span>
+          <span className="booking-preview-status">{published ? "Published" : "Unpublished"}</span>
           <div className="preview-business">
             <i style={{ background: workspace.business.accent }}>
-              {workspace.business.name.charAt(0)}
+              {initials(workspace.business.name)}
             </i>
             <div>
               <b>{workspace.business.name}</b>
               <small>{workspace.business.industry}</small>
             </div>
           </div>
-          <h2>Book your next appointment.</h2>
-          <p>Choose a service and find a time that works for you.</p>
-          {published && <Link to="/book/$slug" params={{ slug: bookingSlug }} target="_blank" style={{ background: workspace.business.accent }}>
-            Book an appointment <ArrowRight size={15} />
+          <h2>Online booking</h2>
+          <p>{published ? "See what customers see when they open your booking link." : "Publish your booking page to share it with customers."}</p>
+          {published && <Link className="booking-preview-action" to="/book/$slug" params={{ slug: bookingSlug }} target="_blank" rel="noopener noreferrer">
+            <span>View booking page</span><ExternalLink size={16} aria-hidden="true" />
           </Link>}
-          <small>Powered by Avello</small>
         </section>
       </div>
       <div className="embed-grid">
@@ -2475,12 +2474,17 @@ function Team() {
     return matchesSearch && matchesStatus && (roleFilter === "all" || member.role === roleFilter);
   });
   const save = async () => {
-    if (!form.name.trim() || (!editingId && !form.email.trim()) || form.weeklyHours < 0 || !Number.isInteger(form.bufferBefore) || !Number.isInteger(form.bufferAfter) || form.bufferBefore < 0 || form.bufferAfter < 0 || form.bufferBefore > 1440 || form.bufferAfter > 1440) return;
+    if (savingStaff) return;
+    const profile = { ...form, name: form.name.trim(), email: form.email.trim() };
+    if (!profile.name) {
+      setError("Enter a full name.");
+      return;
+    }
     setError("");
     setSavingStaff(true);
     try {
-      if (editingId) await updateStaff(editingId, form);
-      else await addStaff(form);
+      if (editingId) await updateStaff(editingId, profile);
+      else await addStaff(profile);
       setShow(false);
       setEditingId("");
       setForm({ name: "", email: "", role: "staff", active: true, serviceIds: [], weeklyHours: 40, bufferBefore: 0, bufferAfter: 0 });
@@ -2609,65 +2613,85 @@ function Team() {
         {memberError && <button type="button" className="secondary-action" onClick={() => void switchBusiness(workspace.business.id)}>Reload workspace</button>}
       </Modal>}
       {show && (
-        <Modal title={editingId ? "Edit team profile" : "Add team member"} onClose={() => setShow(false)}>
-          {error && <div className="booking-error" role="alert">{error}</div>}
-          <label>
-            Full name
-            <input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Morgan Chen"
-            />
-          </label>
-          <label>
-            Email
-            <input
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="morgan@business.com"
-            />
-          </label>
-          <div className="field-pair">
-            <p>{editingId ? "This changes the scheduling profile. Account login and manager permissions are managed separately." : "This creates a scheduling profile. Login access and manager permissions require an invitation."}</p>
-            <label>
-              Weekly hours
-              <input
-                type="number"
-                min="0"
-                value={form.weeklyHours}
-                onChange={(e) => setForm({ ...form, weeklyHours: Number(e.target.value) })}
-              />
-            </label>
-          </div>
-          <div className="field-pair">
-            <label>Buffer before (minutes)<input type="number" min="0" max="1440" step="1" value={form.bufferBefore} onChange={(event) => setForm({ ...form, bufferBefore: Number(event.target.value) })} /></label>
-            <label>Buffer after (minutes)<input type="number" min="0" max="1440" step="1" value={form.bufferAfter} onChange={(event) => setForm({ ...form, bufferAfter: Number(event.target.value) })} /></label>
-          </div>
-          {editingId && <label>Active profile<input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} /></label>}
-          <fieldset className="service-checks">
-            <legend>Assigned services</legend>
-            {workspace.services.map((service) => (
-              <label key={service.id}>
+        <Modal
+          title={editingId ? "Edit team profile" : "Add team member"}
+          onClose={() => { if (!savingStaff) setShow(false); }}
+          footer={<>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <div className="team-profile-actions">
+              <button type="button" className="secondary-action" disabled={savingStaff} onClick={() => setShow(false)}>Cancel</button>
+              <button type="submit" form="team-profile-form" className="solid-action" disabled={savingStaff}>
+                {savingStaff ? "Saving…" : editingId ? "Save profile" : "Create profile"}
+              </button>
+            </div>
+          </>}
+        >
+          <form id="team-profile-form" className="team-profile-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+            <p className="team-profile-note">Scheduling profiles are used for bookings. Send an invitation separately to give someone workspace access.</p>
+            <div className="field-pair">
+              <label>
+                Full name
                 <input
-                  type="checkbox"
-                  checked={form.serviceIds.includes(service.id)}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      serviceIds: e.target.checked
-                        ? [...form.serviceIds, service.id]
-                        : form.serviceIds.filter((id) => id !== service.id),
-                    })
-                  }
+                  required
+                  autoComplete="name"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Morgan Chen"
                 />
-                {service.name}
               </label>
-            ))}
-          </fieldset>
-          <button className="solid-action full" onClick={save} disabled={savingStaff || !form.name.trim() || (!editingId && !form.email.trim()) || form.weeklyHours < 0 || !Number.isInteger(form.bufferBefore) || !Number.isInteger(form.bufferAfter) || form.bufferBefore < 0 || form.bufferAfter < 0 || form.bufferBefore > 1440 || form.bufferAfter > 1440}>
-            {savingStaff ? "Saving…" : editingId ? "Save profile" : "Add member"}
-          </button>
+              <label>
+                <span>Email {editingId && <small>Optional</small>}</span>
+                <input
+                  type="email"
+                  required={!editingId}
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="morgan@business.com"
+                />
+              </label>
+            </div>
+            <fieldset className="team-scheduling-fields">
+              <legend>Scheduling</legend>
+              <label>
+                Weekly capacity (hours)
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  value={form.weeklyHours}
+                  onChange={(e) => setForm({ ...form, weeklyHours: Number(e.target.value) })}
+                />
+              </label>
+              <div className="field-pair">
+                <label>Buffer before (minutes)<input type="number" min="0" max="1440" step="1" value={form.bufferBefore} onChange={(event) => setForm({ ...form, bufferBefore: Number(event.target.value) })} /></label>
+                <label>Buffer after (minutes)<input type="number" min="0" max="1440" step="1" value={form.bufferAfter} onChange={(event) => setForm({ ...form, bufferAfter: Number(event.target.value) })} /></label>
+              </div>
+            </fieldset>
+            {editingId && <label className="team-active-toggle"><input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} /> Active scheduling profile</label>}
+            <fieldset className="service-checks">
+              <legend>Assigned services</legend>
+              {!workspace.services.length && <p className="team-profile-note">Create a service to assign it to this team member later.</p>}
+              {workspace.services.map((service) => (
+                <label key={service.id}>
+                  <input
+                    type="checkbox"
+                    checked={form.serviceIds.includes(service.id)}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        serviceIds: e.target.checked
+                          ? [...form.serviceIds, service.id]
+                          : form.serviceIds.filter((id) => id !== service.id),
+                      })
+                    }
+                  />
+                  {service.name}
+                </label>
+              ))}
+            </fieldset>
+          </form>
         </Modal>
       )}
       {scheduleMember && <WeeklyHoursDialog member={scheduleMember} businessId={workspace.business.id} locationId={workspace.business.defaultLocationId} onClose={() => setScheduleMember(null)} />}
@@ -3839,11 +3863,13 @@ function Modal({
   title,
   onClose,
   children,
+  footer,
   wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  footer?: React.ReactNode;
   wide?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -3883,6 +3909,7 @@ function Modal({
           </button>
         </div>
         <div className="modal-body">{children}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>
   );

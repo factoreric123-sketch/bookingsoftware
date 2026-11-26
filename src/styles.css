@@ -263,6 +263,83 @@
 .booking-continue { min-height: 46px; font-size: 14px; }
 .slot-grid button { font-size: 13px; }
 .nav-links .mobile-login { display: none; }
+.panel.booking-preview-card {
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(20px, 3vw, 36px);
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: linear-gradient(145deg, #191827, #2f2850);
+}
+.booking-preview-card > .booking-preview-status {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #ffffff16;
+  color: #e4ddff;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: normal;
+}
+.booking-preview-card .preview-business { margin: 4px 0 0; min-width: 0; }
+.booking-preview-card .preview-business i { flex: 0 0 40px; height: 40px; background: #6452ca; font-size: 14px; }
+.booking-preview-card .preview-business b { font-size: 15px; }
+.booking-preview-card .preview-business small { font-size: 12px; color: #d7d0e4; }
+.booking-preview-card h2 { margin: 4px 0 0; font-size: clamp(21px, 2.5vw, 28px); font-weight: 700; }
+.booking-preview-card > p { margin: 0; color: #e0dbed; font-size: 14px; line-height: 1.5; }
+.booking-preview-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #f1ebff;
+  color: #302256;
+  font-size: 14px;
+  font-weight: 700;
+}
+.booking-preview-action:hover { background: #e3d7ff; }
+.booking-preview-action svg { flex-shrink: 0; }
+.modal-footer {
+  flex-shrink: 0;
+  padding: 12px 20px;
+  border-top: 1px solid #e9e8ed;
+  background: #fcfbfe;
+  border-radius: 0 0 13px 13px;
+}
+.team-profile-form { display: grid; gap: 16px; }
+.team-profile-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f3effc;
+  color: #55476d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.team-profile-form input:not([type="checkbox"]) { min-height: 42px; font-size: 16px; font-weight: 400; }
+.team-profile-form :is(.team-scheduling-fields, .service-checks) { min-width: 0; }
+.team-scheduling-fields { display: grid; gap: 12px; padding: 12px; border: 1px solid #e1e0e6; border-radius: 8px; }
+.team-profile-form legend { padding-inline: 5px; font-size: 13px; font-weight: 700; }
+.team-profile-form .team-active-toggle, .team-profile-form .service-checks label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.team-profile-form input[type="checkbox"] { width: 16px; height: 16px; flex-shrink: 0; }
+.team-profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.team-profile-actions button { min-height: 44px; font-size: 13px; }
+@media (max-width: 540px) {
+  .modal-footer { padding-inline: 14px; }
+  .team-profile-actions button { flex: 1; }
+}
 @media (max-width: 650px) { .nav-links.mobile-open .mobile-login { display: inline-flex; } }
 .schedule-exception-fields { display: grid; gap: 12px; }
 .service-intake-settings { margin-bottom: 16px; }
