@@ -874,6 +874,7 @@ function Bookings({ title }: { title: string }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState("");
+  const [decliningId, setDecliningId] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("upcoming");
@@ -894,6 +895,7 @@ function Bookings({ title }: { title: string }) {
     setUpdatingId(id);
     try {
       await updateAppointment(id, { status }, pendingRequest);
+      if (pendingRequest && status === "cancelled") setDecliningId("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Appointment status could not be saved.");
     } finally {
@@ -919,7 +921,10 @@ function Bookings({ title }: { title: string }) {
     invokeBackend<DashboardSlot[]>("get_dashboard_booking_slots", {
       p_business_id: workspace.business.id, p_service_id: form.serviceId,
       p_staff_id: form.staffId || null, p_local_date: form.date,
-    }).then((slots) => { if (current) setBookingSlots(slots); })
+    }).then((slots) => {
+      if (!Array.isArray(slots)) throw new Error("Availability could not be loaded. Try another date or reopen the booking.");
+      if (current) setBookingSlots(slots);
+    })
       .catch((caught) => { if (current) setBookingSlotsError(caught instanceof Error ? caught.message : "Availability could not be loaded."); })
       .finally(() => { if (current) setBookingSlotsLoading(false); });
     return () => { current = false; };
@@ -942,6 +947,8 @@ function Bookings({ title }: { title: string }) {
       }, slot);
       if (result.error) { setError(result.error); setBookingSlotRefresh((value) => value + 1); }
       else { setShowForm(false); setError(result.warning ?? ""); }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The booking could not be created.");
     } finally { setSubmitting(false); }
   };
   const selectedReschedule = workspace.appointments.find((item) => item.id === reschedulingId);
@@ -1020,13 +1027,13 @@ function Bookings({ title }: { title: string }) {
         title={title}
         copy="Manage every appointment from one reliable schedule."
         action={
-          <button className="solid-action" onClick={() => setShowForm(true)}>
+          <button className="solid-action" onClick={() => { setError(""); setShowForm(true); }}>
             <Plus size={16} />
             New booking
           </button>
         }
       />
-      {error && !showForm && <div className="booking-error" role="alert">{error}</div>}
+      {error && !showForm && !decliningId && !reschedulingId && <div className="booking-error" role="alert">{error}</div>}
       {pendingRequests.length > 0 && <section className="panel approval-queue" aria-labelledby="approval-heading">
         <div className="panel-heading"><div><h2 id="approval-heading">Awaiting approval</h2>
           <p>These requests reserve capacity until they are declined or cancelled.</p></div></div>
@@ -1037,9 +1044,7 @@ function Bookings({ title }: { title: string }) {
             <div><b>{customer?.name ?? "Customer"}</b>
               <p>{service?.name ?? "Appointment"} · {formatDate(item.date)} at {prettyTime(item.time)}</p></div>
             <div className="approval-actions">
-              <button className="secondary-action" disabled={Boolean(updatingId)} onClick={() => {
-                if (window.confirm("Decline this request and release its reserved capacity?")) void changeStatus(item.id, "cancelled", true);
-              }}>Decline</button>
+              <button className="secondary-action" disabled={Boolean(updatingId)} onClick={() => { setError(""); setDecliningId(item.id); }}>Decline</button>
               <button className="solid-action" disabled={Boolean(updatingId)} onClick={() => void changeStatus(item.id, "confirmed", true)}>
                 {updatingId === item.id ? "Saving…" : "Approve"}
               </button>
@@ -1052,7 +1057,7 @@ function Bookings({ title }: { title: string }) {
         <div className="table-toolbar">
           <div className="table-search">
             <Search size={16} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search bookings…" />
+            <input aria-label="Search bookings" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search bookings…" />
           </div>
           <select aria-label="Filter booking status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="confirmed">Confirmed</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no-show">No-show</option></select>
           <select aria-label="Filter booking date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option value="upcoming">Upcoming</option><option value="today">Today</option><option value="next7">Next 7 days</option><option value="next30">Next 30 days</option><option value="month">This month</option><option value="past">Past</option><option value="all">All dates</option></select>
@@ -1121,9 +1126,26 @@ function Bookings({ title }: { title: string }) {
           }}>Clear filters</button>}
         </div>}
       </div>
+      {decliningId && <Modal title="Decline booking request?" onClose={() => { if (!updatingId) { setDecliningId(""); setError(""); } }}
+        footer={<div className="dialog-actions">
+          <button type="button" className="secondary-action" disabled={Boolean(updatingId)} onClick={() => { setDecliningId(""); setError(""); }}>Keep request</button>
+          <button type="button" className="solid-action danger-action" disabled={Boolean(updatingId)} onClick={() => void changeStatus(decliningId, "cancelled", true)}>
+            {updatingId ? "Declining…" : "Decline request"}
+          </button>
+        </div>}>
+        <p className="dialog-description">Declining releases the reserved time so another customer can book it.</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </Modal>}
       {detailId && <AppointmentDetailsModal appointmentId={detailId} onClose={() => setDetailId("")} />}
       {showForm && (
-        <Modal title="Create booking" onClose={() => setShowForm(false)}>
+        <Modal title="Create booking" onClose={() => { if (!submitting) setShowForm(false); }}
+          footer={<div className="dialog-actions">
+            <button type="button" className="secondary-action" disabled={submitting} onClick={() => setShowForm(false)}>Cancel</button>
+            <button type="button" className="solid-action" onClick={submit} disabled={submitting || bookingSlotsLoading || !form.customerId || !selectedBookingSlot}>
+              {submitting ? "Creating…" : "Create booking"}
+            </button>
+          </div>}>
+          {!workspace.customers.length && <p className="dialog-description">Add a customer in Customers before creating a booking from the dashboard.</p>}
           <label>
             Customer
             <select
@@ -1193,12 +1215,9 @@ function Bookings({ title }: { title: string }) {
               </select>
             </label>
           </div>
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
           {bookingSlotsError && <p className="form-error" role="alert">{bookingSlotsError}</p>}
           {!bookingSlotsLoading && !bookingSlotsError && form.serviceId && form.date && !bookingSlots.length && <p>No times on this date. Try another date or team member.</p>}
-          <button className="solid-action full" onClick={submit} disabled={submitting || bookingSlotsLoading || !form.customerId || !selectedBookingSlot}>
-            {submitting ? "Creating…" : "Create booking"}
-          </button>
         </Modal>
       )}
       {selectedReschedule && <Modal title="Reschedule appointment" onClose={() => { if (!rescheduling) setReschedulingId(""); }}>
@@ -1770,13 +1789,22 @@ function Services() {
     setForm({ name: service.name, description: service.description, duration: service.duration, price: service.price, bufferBefore: service.bufferBefore ?? 0, bufferAfter: service.bufferAfter ?? 0, appointmentType: service.appointmentType ?? "individual", capacity: service.capacity ?? 1, color: service.color, active: service.active });
     setShow(true);
   };
+  const serviceValidation = !form.name.trim() ? "Enter a service name."
+    : !Number.isInteger(form.duration) || form.duration < 1 ? "Duration must be a whole number of minutes."
+    : !Number.isFinite(form.price) || form.price < 0 ? "Enter a price of zero or more."
+    : [form.bufferBefore, form.bufferAfter].some((buffer) => !Number.isInteger(buffer) || buffer < 0 || buffer > 1440)
+      ? "Each buffer must be a whole number between 0 and 1,440 minutes."
+      : form.appointmentType === "group" && (!Number.isInteger(form.capacity) || form.capacity < 2 || form.capacity > 100)
+        ? "Group capacity must be a whole number between 2 and 100."
+        : "";
   const save = async () => {
-    if (!form.name.trim() || form.duration <= 0 || form.price < 0 || !Number.isInteger(form.bufferBefore) || !Number.isInteger(form.bufferAfter) || form.bufferBefore < 0 || form.bufferAfter < 0 || form.bufferBefore > 1440 || form.bufferAfter > 1440 || (form.appointmentType === "group" && (!Number.isInteger(form.capacity) || form.capacity < 2 || form.capacity > 100))) return;
+    if (saving || serviceValidation) return;
     setSaving(true);
     setError("");
     try {
-      if (editingId) await updateService(editingId, form);
-      else await addService(form);
+      const service = { ...form, name: form.name.trim(), description: form.description.trim() };
+      if (editingId) await updateService(editingId, service);
+      else await addService(service);
       setShow(false);
       setEditingId("");
     } catch (caught) {
@@ -1797,7 +1825,7 @@ function Services() {
           </button>
         }
       />
-      {error && <div className="booking-error" role="alert">{error}</div>}
+      {error && !show && <div className="booking-error" role="alert">{error}</div>}
       <div className="service-toolbar panel">
         <div className="table-search"><Search size={16} /><input aria-label="Search services" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search services…" /></div>
         <select aria-label="Filter service visibility" value={visibility} onChange={(event) => setVisibility(event.target.value as typeof visibility)}><option value="all">All services</option><option value="bookable">Bookable</option><option value="hidden">Hidden</option></select>
@@ -1828,6 +1856,7 @@ function Services() {
               <label className="switch">
                 <input
                   type="checkbox"
+                  aria-label={`Bookable: ${service.name}`}
                   checked={service.active}
                   disabled={updatingId === service.id}
                   onChange={(e) => void changeVisibility(service.id, e.target.checked)}
@@ -1842,7 +1871,16 @@ function Services() {
       </div>
       {!visibleServices.length && <div className="panel service-empty"><Sparkles size={24} /><b>{workspace.services.length ? "No services match these filters" : "No services yet"}</b><p>{workspace.services.length ? "Try another search or visibility filter." : "Create your first service to start accepting bookings."}</p>{workspace.services.length > 0 && <button type="button" className="secondary-action" onClick={() => { setSearch(""); setVisibility("all"); }}>Clear filters</button>}</div>}
       {show && (
-        <Modal title={editingId ? "Edit service" : "Create service"} onClose={() => setShow(false)}>
+        <Modal title={editingId ? "Edit service" : "Create service"} onClose={() => { if (!saving) setShow(false); }}
+          footer={<>
+            {(error || (form.name.trim() && serviceValidation)) && <p className="form-error" role="alert">{error || serviceValidation}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="secondary-action" disabled={saving} onClick={() => setShow(false)}>Cancel</button>
+              <button type="button" className="solid-action" disabled={saving || Boolean(serviceValidation)} onClick={save}>
+                {saving ? "Saving…" : editingId ? "Save service" : "Create service"}
+              </button>
+            </div>
+          </>}>
           <label>
             Service name
             <input
@@ -1887,9 +1925,6 @@ function Services() {
           <div className="field-pair"><label>Booking type<select value={form.appointmentType} disabled={Boolean(editingId)} onChange={(event) => setForm({ ...form, appointmentType: event.target.value as "individual" | "group", capacity: event.target.value === "group" ? 2 : 1 })}><option value="individual">Individual</option><option value="group">Group</option></select></label>{form.appointmentType === "group" && <label>Group capacity<input type="number" min="2" max="100" step="1" value={form.capacity} onChange={(event) => setForm({ ...form, capacity: Number(event.target.value) })} /></label>}</div>
           {editingId && <p>Booking type stays fixed after creation so existing appointments keep their original session rules.</p>}
           <p>Buffers reserve extra staff time around each booking without changing its customer-facing duration.</p>
-          <button className="solid-action full" disabled={saving || !form.name.trim() || form.duration <= 0 || form.price < 0 || !Number.isInteger(form.bufferBefore) || !Number.isInteger(form.bufferAfter) || form.bufferBefore < 0 || form.bufferAfter < 0 || form.bufferBefore > 1440 || form.bufferAfter > 1440 || (form.appointmentType === "group" && (!Number.isInteger(form.capacity) || form.capacity < 2 || form.capacity > 100))} onClick={save}>
-            {saving ? "Saving…" : editingId ? "Save service" : "Create service"}
-          </button>
         </Modal>
       )}
     </>
@@ -1902,7 +1937,7 @@ function Integrations() {
     <>
       <PageHeader
         title="Integrations"
-        copy="Connect the tools that power your business. Nothing is presented as connected until credentials are verified."
+        copy="See which tools are connected and what each remaining setup requires."
       />
       <div className="integration-grid">
         {workspace.integrations.map((item) => (
@@ -1920,20 +1955,16 @@ function Integrations() {
                   ? "Partner approval required"
                   : "Not configured"}
             </div>
-            <button className="secondary-action" disabled>
-              {item.status === "pending-approval" ? "Partner approval pending" : "Provider credentials required"}
-            </button>
           </article>
         ))}
       </div>
       <div className="panel provider-note">
         <Bot size={22} />
         <div>
-          <h3>Provider setup is intentionally paused</h3>
+          <h3>Provider setup requirements</h3>
           <p>
             OAuth, payments, SMS, and AI calling require provider accounts, secrets, callback URLs,
-            compliance choices, and—for Google Book Online—partner approval. Their UI and boundaries
-            are ready, but no fake connection has been created.
+            and callback URLs. Google Book Online also requires partner approval.
           </p>
         </div>
       </div>
@@ -1948,40 +1979,23 @@ function Messages() {
         title="Messages"
         copy="Customer conversations will appear here after a messaging provider is connected."
       />
-      <div className="inbox-shell">
-        <aside>
-          <p>No conversations yet.</p>
-        </aside>
-        <section>
-          <div className="conversation-head">
-            <div>
-              <b>Messaging unavailable</b>
-              <small>SMS provider not configured</small>
-            </div>
-          </div>
-          <div className="message-empty">
-            <Inbox size={34} />
-            <h3>No messages to show</h3>
-            <p>
-              Connect a messaging provider to send and receive real messages. Delivery will be shown only after a provider event.
-            </p>
-          </div>
-          <div className="composer">
-            <input disabled placeholder="Connect Twilio to send a message" />
-            <button disabled>Send</button>
-          </div>
-        </section>
-      </div>
+      <section className="panel message-empty">
+        <Inbox size={30} aria-hidden="true" />
+        <h2>SMS setup required</h2>
+        <p>Connect a messaging provider to send and receive customer texts in this workspace.</p>
+      </section>
     </>
   );
 }
 
 function PhoneAi() {
-  const { workspace, updateAiReceptionist, addCallLog, addCustomer } =
+  const { workspace, updateAiReceptionist, addCallLog } =
     useAppStore();
   const [settings, setSettings] = useState(workspace.aiReceptionist);
   const [show, setShow] = useState(false);
   const [result, setResult] = useState("");
+  const [simulationError, setSimulationError] = useState("");
+  const [simulating, setSimulating] = useState(false);
   const [call, setCall] = useState({
     caller: "(555) 010-2020",
     name: "Taylor Reed",
@@ -2009,25 +2023,23 @@ function PhoneAi() {
         call.time,
       ),
     );
-    if (!service || !staff || !call.time) return;
-    let customer = workspace.customers.find((item) => item.phone === call.caller);
-    if (!customer)
-      customer = await addCustomer({
-        name: call.name,
-        email: "",
-        phone: call.caller,
-        notes: "Created by AI receptionist sandbox.",
-        tags: ["AI call"],
+    if (!service || !staff || !call.time || simulating) return;
+    setSimulationError("");
+    setSimulating(true);
+    try {
+      await addCallLog({
+        caller: call.caller.trim(),
+        durationSeconds: 96,
+        outcome: "booked",
+        summary: `${settings.name} disclosed that it was an AI assistant and simulated booking ${service.name} with ${staff.name} for ${call.name.trim()} on ${formatDate(call.date)} at ${prettyTime(call.time)}. No appointment was reserved.`,
       });
-    await addCallLog({
-      caller: call.caller,
-      customerId: customer.id,
-      durationSeconds: 96,
-      outcome: "booked",
-      summary: `${settings.name} disclosed that it was an AI assistant and simulated booking ${service.name} with ${staff.name} for ${call.name} on ${formatDate(call.date)} at ${prettyTime(call.time)}. No appointment was reserved.`,
-    });
-    setResult("Sandbox call saved. Availability was checked, but no real appointment was created.");
-    setShow(false);
+      setResult("Sandbox call saved to the test log.");
+      setShow(false);
+    } catch (caught) {
+      setSimulationError(caught instanceof Error ? caught.message : "The test call could not be saved. Try again.");
+    } finally {
+      setSimulating(false);
+    }
   };
   return (
     <>
@@ -2035,7 +2047,7 @@ function PhoneAi() {
         title="Phone & AI"
         copy="Configure your receptionist and test booking conversations safely before connecting telephony."
         action={
-          <button className="solid-action" onClick={() => setShow(true)}>
+          <button className="solid-action" onClick={() => { setSimulationError(""); setResult(""); setShow(true); }}>
             <Play size={15} />
             Simulate a call
           </button>
@@ -2185,11 +2197,10 @@ function PhoneAi() {
         </section>
       </div>
       {show && (
-        <Modal title="Simulate an AI booking call" onClose={() => setShow(false)}>
+        <Modal title="Simulate an AI booking call" onClose={() => { if (!simulating) setShow(false); }}>
           <div className="simulation-note">
             <Bot size={18} />
-            This checks live availability and saves a sandbox call log. It does not reserve an
-            appointment or place a telephone call.
+            This saves a test log using the current workspace schedule. Your customers and bookings stay unchanged.
           </div>
           <div className="field-pair">
             <label>
@@ -2202,6 +2213,7 @@ function PhoneAi() {
             <label>
               Caller number
               <input
+                type="tel"
                 value={call.caller}
                 onChange={(e) => setCall({ ...call, caller: e.target.value })}
               />
@@ -2237,7 +2249,7 @@ function PhoneAi() {
                 value={call.time}
                 onChange={(e) => setCall({ ...call, time: e.target.value })}
               >
-                <option value="">Choose a real slot</option>
+                <option value="">{slots.length ? "Choose an available time" : "No times available"}</option>
                 {slots.map((slot) => (
                   <option value={slot} key={slot}>
                     {prettyTime(slot)}
@@ -2246,12 +2258,14 @@ function PhoneAi() {
               </select>
             </label>
           </div>
+          {!slots.length && <p className="dialog-description">Try a different service or date with a scheduled team member.</p>}
+          {simulationError && <p className="form-error" role="alert">{simulationError}</p>}
           <button
             className="solid-action full"
-            disabled={!call.name || !call.caller || !call.time}
+            disabled={simulating || !call.name.trim() || !call.caller.trim() || !slots.includes(call.time)}
             onClick={run}
           >
-            Run sandbox conversation
+            {simulating ? "Saving test call…" : "Run sandbox conversation"}
           </button>
         </Modal>
       )}
@@ -2860,6 +2874,7 @@ function Forms() {
     }
   };
   const editForm = (form: BusinessForm) => {
+    setFormError("");
     setEditingId(form.id);
     setName(form.name);
     setFields(form.fields.map((field) => ({ ...field })));
@@ -2972,7 +2987,10 @@ function Forms() {
                 {copiedFormId === form.id ? "Copied" : form.active ? "Copy link" : "Publish first"}
               </button>
             </div>
-            <button className="submission-action" onClick={() => chooseForm(form.id)}>
+            <button className="submission-action" onClick={() => {
+              chooseForm(form.id);
+              document.getElementById("form-submissions-heading")?.focus();
+            }}>
               View submissions
             </button>
           </article>
@@ -2982,7 +3000,7 @@ function Forms() {
       <section className="panel submissions-panel">
         <div className="panel-heading">
           <div>
-            <h2>Form submissions</h2>
+            <h2 id="form-submissions-heading" tabIndex={-1}>Form submissions</h2>
             <p>
               {selectedForm
                 ? `${selectedForm.name} · ${submissions.length} saved responses`
@@ -3002,12 +3020,14 @@ function Forms() {
           <div className="table-search">
             <Search size={16} />
             <input
+              aria-label="Search form submissions"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search respondents or answers…"
             />
           </div>
           <select
+            aria-label="Choose form for submissions"
             value={selectedFormId}
             onChange={(event) => chooseForm(event.target.value)}
           >
@@ -3058,7 +3078,16 @@ function Forms() {
         )}
       </section>
       {show && (
-        <Modal title={editingId ? "Edit form" : "Build a form"} onClose={() => { setShow(false); setEditingId(""); }}>
+        <Modal title={editingId ? "Edit form" : "Build a form"} onClose={() => { if (!savingForm) { setShow(false); setEditingId(""); } }}
+          footer={<>
+            {(formError || (name.trim() && formValidation)) && <p className="form-error" role="alert">{formError || formValidation}</p>}
+            <div className="dialog-actions">
+              {editingForm && formDirty && <button type="button" className="secondary-action" disabled={savingForm} onClick={() => editForm(editingForm)}>Discard changes</button>}
+              <button type="button" className="solid-action" onClick={save} disabled={savingForm || Boolean(formValidation) || !formDirty}>
+                {savingForm ? "Saving…" : editingId ? "Save new version" : "Save form"}
+              </button>
+            </div>
+          </>}>
           <label>
             Form name
             <input
@@ -3160,10 +3189,6 @@ function Forms() {
             <Plus size={15} />
             Add field
           </button>
-          {(formError || (name.trim() && formValidation)) && <p className="form-error" role="alert">{formError || formValidation}</p>}
-          <div className="form-builder-actions">{editingForm && formDirty && <button type="button" className="secondary-action" onClick={() => editForm(editingForm)}>Discard changes</button>}<button className="solid-action" onClick={save} disabled={savingForm || Boolean(formValidation) || !formDirty}>
-            {savingForm ? "Saving…" : editingId ? "Publish new version" : "Save form"}
-          </button></div>
         </Modal>
       )}
       {selectedSubmission && (
@@ -3419,7 +3444,7 @@ function Payments() {
           trend="Unpaid non-void balance"
           icon={Clock3}
         />
-        <Metric label="Stripe status" value="Offline" trend="No payment claims" icon={CreditCard} />
+        <Metric label="Online payments" value="Setup required" trend="Manual payments are available" icon={CreditCard} />
       </div>
       <div className="invoice-quick-views" role="group" aria-label="Invoice views"><span>Quick views</span><button type="button" className={invoiceFilter === "outstanding" ? "active" : ""} onClick={() => setInvoiceView("outstanding")}>Outstanding</button><button type="button" className={invoiceFilter === "overdue" ? "active" : ""} onClick={() => setInvoiceView("overdue")}>Overdue</button><button type="button" className={invoiceFilter === "paid" ? "active" : ""} onClick={() => setInvoiceView("paid")}>Paid</button><button type="button" className={invoiceFilter === "all" ? "active" : ""} onClick={() => setInvoiceView("all")}>All</button></div>
       <div className="panel table-panel">
@@ -3450,7 +3475,18 @@ function Payments() {
                 <b>{formatAmount(invoice.amount)}</b>
                 {invoice.paid > 0 && invoice.status !== "paid" && <small>{formatAmount(invoice.paid)} recorded</small>}
               </span>
-              <span className={`invoice-status ${invoice.status}`}>{invoice.status}{invoice.status !== "paid" && invoice.status !== "void" && <button disabled={payingId === invoice.id || invoice.amount <= invoice.paid} onClick={() => { setPaymentInvoiceId(invoice.id); setPaymentAmount(Math.round((invoice.amount - invoice.paid) * 100) / 100); setPaymentMethod(""); setPaymentError(""); }}>Record payment</button>}</span>
+              <div className="invoice-row-controls">
+                <span className={`invoice-status ${invoice.status}`}>{invoice.status}</span>
+                {invoice.status !== "paid" && invoice.status !== "void" && <button type="button" className="secondary-action"
+                  aria-label={`Record payment for ${invoice.number}`}
+                  disabled={payingId === invoice.id || invoice.amount <= invoice.paid}
+                  onClick={() => {
+                    setPaymentInvoiceId(invoice.id);
+                    setPaymentAmount(Math.round((invoice.amount - invoice.paid) * 100) / 100);
+                    setPaymentMethod("");
+                    setPaymentError("");
+                  }}>Record payment</button>}
+              </div>
             </div>
           ))}
         </div>
@@ -3877,6 +3913,8 @@ function Modal({
   closeRef.current = onClose;
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     dialogRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -3897,11 +3935,15 @@ function Modal({
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); previousFocus?.focus(); };
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
   }, []);
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={wide ? "modal-card wide" : "modal-card"} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={wide ? "modal-card wide" : "modal-card"}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button aria-label="Close dialog" onClick={onClose}>

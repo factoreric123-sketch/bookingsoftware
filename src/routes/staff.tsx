@@ -33,11 +33,11 @@ function StaffSchedule() {
     return () => { active = false; };
   }, [user]);
 
-  if (loading || loadingSchedule) return <main className="app-loading">Loading your schedule…</main>;
+  if (loading || loadingSchedule) return <main className="app-loading" role="status">Loading your schedule…</main>;
   if (!user) return null;
   const timeZone = schedule?.business.timezone ?? "America/New_York";
   const dateTime = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
-  return <main className="dashboard-content" style={{ maxWidth: 900, margin: "auto" }}>
+  return <main className="dashboard-content staff-schedule" style={{ maxWidth: 900, margin: "auto" }}>
     <header className="page-header"><div><Link to="/">Avello</Link><h1>{schedule?.role === "manager" ? "Location schedule" : "My schedule"}</h1><p>{schedule?.business.name ?? "Team workspace"}</p></div><button className="secondary-action" onClick={() => void signOut()}>Sign out</button></header>
     {error && <p role="alert" className="form-error">{error}</p>}
     {schedule?.role === "staff" && !schedule.staff && <section className="panel"><h2>No scheduling profile linked yet</h2><p>Your account has staff access. Ask the business owner to create a staff profile using your verified email address.</p></section>}

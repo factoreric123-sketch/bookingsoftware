@@ -149,7 +149,7 @@ function Login() {
                 </button>
               </div>
             </label>
-            {error && <div className="auth-error">{error}</div>}
+            {error && <div className="auth-error" role="alert">{error}</div>}
             {message && <div className="auth-success">{message}</div>}
             <button className="auth-submit" disabled={loading || authLoading}>
               {loading || authLoading ? (

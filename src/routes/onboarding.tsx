@@ -45,8 +45,10 @@ function Onboarding() {
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login", replace: true });
-    if (user && !business.email) setBusiness((current) => ({ ...current, email: user.email ?? "" }));
-  }, [authLoading, business.email, navigate, user]);
+  }, [authLoading, navigate, user]);
+  useEffect(() => {
+    if (user?.email) setBusiness((current) => ({ ...current, email: current.email || user.email || "" }));
+  }, [user?.email]);
 
   useEffect(() => {
     if (!user) return;
@@ -57,8 +59,9 @@ function Onboarding() {
 
   const valid = useMemo(() => {
     if (step === 0) return Boolean(business.name.trim() && business.slug.trim() && business.industry);
-    if (step === 1) return hours.every((item) => !item.enabled || item.open < item.close);
-    if (step === 2) return Boolean(service.name.trim() && service.duration >= 5 && service.price >= 0);
+    if (step === 1) return hours.every((item) => !item.enabled || (item.open && item.close && item.open < item.close));
+    if (step === 2) return Boolean(service.name.trim() && service.duration >= 5 && Number.isFinite(service.price) && service.price >= 0);
+    if (step === 4) return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(business.slug);
     return true;
   }, [business, hours, service, step]);
 
@@ -103,6 +106,7 @@ function Onboarding() {
   };
 
   const next = () => {
+    if (!valid || saving) return;
     setError("");
     if (step === stepDefinitions.length - 1) void finish();
     else setStep((current) => current + 1);
@@ -114,37 +118,40 @@ function Onboarding() {
     <aside>
       <div className="onboard-logo"><span>A</span>Avello</div>
       <p>Set up your business</p>
-      <nav>{stepDefinitions.map(({ label, icon: Icon }, index) => <button className={index === step ? "active" : index < step ? "done" : ""} key={label} onClick={() => index < step && setStep(index)}><i>{index < step ? <Check size={15}/> : <Icon size={16}/>}</i><span>{label}</span></button>)}</nav>
+      <nav aria-label="Setup steps">{stepDefinitions.map(({ label, icon: Icon }, index) => <button aria-current={index === step ? "step" : undefined} disabled={saving || index >= step} className={index === step ? "active" : index < step ? "done" : ""} key={label} onClick={() => setStep(index)}><i>{index < step ? <Check size={15}/> : <Icon size={16}/>}</i><span>{label}</span></button>)}</nav>
       <small>Step {step + 1} of {stepDefinitions.length}</small>
     </aside>
     <main><div className="onboard-card">
-      <div className="onboard-progress"><i style={{ width: `${((step + 1) / stepDefinitions.length) * 100}%` }}/></div>
+      <div className="onboard-progress" role="progressbar" aria-label="Workspace setup" aria-valuemin={0} aria-valuemax={stepDefinitions.length} aria-valuenow={step + 1}><i style={{ width: `${((step + 1) / stepDefinitions.length) * 100}%` }}/></div>
+      <p className="onboard-mobile-progress">Step {step + 1} of {stepDefinitions.length}</p>
       {step === 0 && <Step title="Tell us about your business" copy="This creates your secure organization, business, location, owner membership, and booking page.">
         <label>Business name<input value={business.name} onChange={(event) => { const name = event.target.value; setBusiness({ ...business, name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") }); }} placeholder="Northstar Studio"/></label>
         <label>Industry<select value={business.industry} onChange={(event) => setBusiness({ ...business, industry: event.target.value })}><option value="">Choose an industry</option><option>Health & wellness</option><option>Beauty & personal care</option><option>Home services</option><option>Automotive</option><option>Professional services</option><option>Education</option><option>Other</option></select></label>
         <div className="field-pair"><label>Email<input type="email" value={business.email} onChange={(event) => setBusiness({ ...business, email: event.target.value })}/></label><label>Phone<input value={business.phone} onChange={(event) => setBusiness({ ...business, phone: event.target.value })}/></label></div>
         <label>Address<div className="icon-input"><MapPin size={16}/><input value={business.address} onChange={(event) => setBusiness({ ...business, address: event.target.value })}/></div></label>
       </Step>}
-      {step === 1 && <Step title="When are you open?" copy="These hours become authoritative availability for your first location and owner calendar.">
-        <div className="hours-list">{hours.map((item, index) => <div key={item.day}><label className="switch"><input type="checkbox" checked={item.enabled} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, enabled: event.target.checked } : entry))}/><i/></label><b>{item.day}</b>{item.enabled ? <><input type="time" value={item.open} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, open: event.target.value } : entry))}/><span>to</span><input type="time" value={item.close} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, close: event.target.value } : entry))}/></> : <em>Closed</em>}</div>)}</div>
+      {step === 1 && <Step title="When are you open?" copy="These hours determine when customers can book at your first location.">
+        <div className="hours-list">{hours.map((item, index) => <div key={item.day}><label className="switch"><input aria-label={`Open on ${item.day}`} type="checkbox" checked={item.enabled} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, enabled: event.target.checked } : entry))}/><i/></label><b>{item.day}</b>{item.enabled ? <><input aria-label={`${item.day} opening time`} type="time" value={item.open} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, open: event.target.value } : entry))}/><span>to</span><input aria-label={`${item.day} closing time`} type="time" value={item.close} onChange={(event) => setHours(hours.map((entry, entryIndex) => entryIndex === index ? { ...entry, close: event.target.value } : entry))}/></> : <em>Closed</em>}</div>)}</div>
+        {!valid && <p role="status" className="form-error">Each open day needs an opening time before its closing time.</p>}
       </Step>}
-      {step === 2 && <Step title="Create your first service" copy="Pricing is stored in exact minor currency units and assigned to your first location and staff member.">
+      {step === 2 && <Step title="Create your first service" copy="Set the name, duration, and price customers will see when they book.">
         <label>Service name<input value={service.name} onChange={(event) => setService({ ...service, name: event.target.value })}/></label>
         <label>Description<textarea value={service.description} onChange={(event) => setService({ ...service, description: event.target.value })}/></label>
         <div className="field-pair"><label>Duration<select value={service.duration} onChange={(event) => setService({ ...service, duration: Number(event.target.value) })}><option value={30}>30 minutes</option><option value={60}>60 minutes</option><option value={90}>90 minutes</option></select></label><label>Price<input type="number" min="0" step="0.01" value={service.price} onChange={(event) => setService({ ...service, price: Number(event.target.value) })}/></label></div>
       </Step>}
-      {step === 3 && <Step title="Choose your calendar" copy="The built-in Avello calendar works immediately. External calendars remain disabled until OAuth credentials are connected.">
-        <div className="choice-cards"><button disabled><span className="google-cal">31</span><b>Google Calendar</b><small>Requires Google OAuth</small><em>Not configured</em></button><button disabled><span className="outlook-cal">O</span><b>Outlook Calendar</b><small>Requires Microsoft OAuth</small><em>Not configured</em></button><button className="selected"><span className="internal-cal"><CalendarDays size={22}/></span><b>Avello Calendar</b><small>Protected by database scheduling constraints</small><em><Check size={13}/>Selected</em></button></div>
+      {step === 3 && <Step title="Your booking calendar" copy="Avello Calendar shows appointments and blocks unavailable time as soon as your workspace is ready.">
+        <div className="onboard-calendar-summary"><CalendarDays size={22} aria-hidden="true" /><div><b>Avello Calendar</b><p>Included in your workspace. External calendars require a separate connection.</p></div></div>
       </Step>}
       {step === 4 && <Step title="Make it yours" copy="Choose the public URL and color customers will see.">
         <label>Booking page URL<div className="input-prefix"><span>{bookingHost}/book/</span><input value={business.slug} onChange={(event) => setBusiness({ ...business, slug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })}/></div></label>
+        {!valid && <p role="status" className="form-error">Enter a URL ending using letters or numbers, with single hyphens between words.</p>}
         <label>Brand color<div className="color-choice"><input type="color" value={business.accent} onChange={(event) => setBusiness({ ...business, accent: event.target.value })}/><span>{business.accent}</span></div></label>
-        <div className="booking-mini-preview" style={{ "--brand": business.accent } as React.CSSProperties}><div><span>{business.name?.[0] || "B"}</span><b>{business.name || "Your business"}</b><small>{business.industry || "Your industry"}</small></div><button>Book an appointment</button></div>
+        <div className="booking-mini-preview" style={{ "--brand": business.accent } as React.CSSProperties}><div><span>{business.name?.[0] || "B"}</span><b>{business.name || "Your business"}</b><small>{business.industry || "Your industry"}</small></div><span className="onboard-preview-label">Booking page preview</span></div>
       </Step>}
-      {step === 5 && <Step title="Publish your workspace" copy="This final step writes your complete setup to Supabase and publishes the real booking page.">
+      {step === 5 && <Step title="Publish your workspace" copy="Review your setup before making your booking page available to customers.">
         <div className="launch-card"><span><Rocket size={28}/></span><h3>{business.name}</h3><p>{bookingHost}/book/{business.slug}</p><ul><li><Check size={15}/>Secure organization and owner access</li><li><Check size={15}/>Location and operating hours</li><li><Check size={15}/>First service and staff assignment</li><li><Check size={15}/>Public booking page</li></ul></div>
       </Step>}
-      {error && <div className="auth-error">{error}</div>}
+      {error && <div className="auth-error" role="alert">{error}</div>}
       <div className="onboard-actions">{step > 0 ? <button className="back-action" disabled={saving} onClick={() => setStep(step - 1)}><ArrowLeft size={16}/>Back</button> : <span/>}<button className="solid-action" disabled={!valid || saving} onClick={next}>{saving ? <><Loader2 className="spin" size={16}/>Creating workspace…</> : <>{step === 5 ? "Publish and open dashboard" : "Continue"}<ArrowRight size={16}/></>}</button></div>
     </div></main>
   </div>;

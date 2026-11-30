@@ -48,21 +48,21 @@ function Invitation() {
     } finally { setBusy(false); }
   };
 
-  return <main className="auth-page"><section className="auth-form-wrap"><div className="auth-form">
+  return <main className="auth-page invitation-page"><section className="auth-form-wrap"><div className="auth-form">
     <Link to="/" className="auth-logo"><span>A</span>Avello</Link>
     <h1>Team invitation</h1>
-    {authLoading ? <p>Checking your account…</p> : user ? <>
+    {authLoading ? <p role="status">Checking your account…</p> : user ? <>
       <p>Signed in as {user.email}. Accept this invitation to join the business.</p>
       <button className="solid-action" onClick={accept} disabled={busy}>{busy ? "Joining…" : "Accept invitation"}</button>
     </> : <>
       <p>Sign in or create an account using the email address that received this invitation.</p>
       <form onSubmit={authenticate}>
-        {mode === "signup" && <label>Full name<input required value={name} onChange={(event) => setName(event.target.value)} /></label>}
-        <label>Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-        <label>Password<input type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        {mode === "signup" && <label>Full name<input autoComplete="name" required value={name} onChange={(event) => setName(event.target.value)} /></label>}
+        <label>Email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label>Password<input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         <button className="solid-action" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
       </form>
-      <button onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>{mode === "login" ? "Create an account" : "I already have an account"}</button>
+      <button type="button" className="secondary-action" disabled={busy} onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); setMessage(""); }}>{mode === "login" ? "Create an account" : "I already have an account"}</button>
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
