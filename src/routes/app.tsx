@@ -16,6 +16,8 @@ import {
   Bot,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
   CircleDollarSign,
   Clock3,
@@ -871,6 +873,7 @@ function CalendarWorkspace() {
 function Bookings({ title }: { title: string }) {
   const { workspace, addAppointment, updateAppointment, rescheduleAppointment } = useAppStore();
   const [showForm, setShowForm] = useState(false);
+  const [bookingNotice, setBookingNotice] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState("");
@@ -946,7 +949,12 @@ function Bookings({ title }: { title: string }) {
         duration: Math.round((Date.parse(slot.ends_at) - startsAt.getTime()) / 60000), status: "confirmed", source: "dashboard",
       }, slot);
       if (result.error) { setError(result.error); setBookingSlotRefresh((value) => value + 1); }
-      else { setShowForm(false); setError(result.warning ?? ""); }
+      else {
+        setShowForm(false);
+        setQuickView("upcoming");
+        setBookingNotice("Booking created. Showing upcoming appointments.");
+        setError(result.warning ?? "");
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The booking could not be created.");
     } finally { setSubmitting(false); }
@@ -967,6 +975,23 @@ function Bookings({ title }: { title: string }) {
   const today = businessDate(workspace.business.timezone);
   const nextSevenDays = shiftCalendarDate(today, 6);
   const nextThirtyDays = shiftCalendarDate(today, 29);
+  const scheduled = workspace.appointments.filter((item) => item.status === "confirmed" || item.status === "pending");
+  const todayCount = scheduled.filter((item) => item.date === today).length;
+  const weekCount = scheduled.filter((item) => item.date >= today && item.date <= nextSevenDays).length;
+  const scheduleZone = new Intl.DateTimeFormat("en-US", { timeZone: workspace.business.timezone, timeZoneName: "shortGeneric" })
+    .formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value ?? workspace.business.timezone;
+  const bookingViews = [
+    { id: "today", label: "Today" },
+    { id: "upcoming", label: "Upcoming" },
+    { id: "pending", label: "Awaiting approval" },
+    { id: "past", label: "Past" },
+    { id: "all", label: "All bookings" },
+  ] as const;
+  const selectedView = statusFilter === "pending" && dateFilter === "all" ? "pending" : statusFilter === "all" ? dateFilter : "";
+  const changeBookingDate = (date: string) => {
+    setSlotIndex("");
+    setForm((current) => ({ ...current, date }));
+  };
   const visibleAppointments = workspace.appointments.filter((item) => {
     const customer = workspace.customers.find((entry) => entry.id === item.customerId);
     const service = workspace.services.find((entry) => entry.id === item.serviceId);
@@ -1022,17 +1047,23 @@ function Bookings({ title }: { title: string }) {
     } finally { setRescheduling(false); }
   };
   return (
-    <>
-      <PageHeader
-        title={title}
-        copy="Manage every appointment from one reliable schedule."
-        action={
-          <button className="solid-action" onClick={() => { setError(""); setShowForm(true); }}>
-            <Plus size={16} />
-            New booking
+    <div className="bookings-workspace">
+      <header className="bookings-hero">
+        <div className="bookings-hero-content">
+          <span className="bookings-hero-icon"><CalendarDays size={22} aria-hidden="true" /></span>
+          <h1>{title}</h1>
+          <p>{formatDate(today)} <span aria-hidden="true">·</span> {scheduleZone}</p>
+          <button type="button" className="bookings-create" onClick={() => { setError(""); setBookingNotice(""); setShowForm(true); }}>
+            <Plus size={18} aria-hidden="true" /> New booking
           </button>
-        }
-      />
+        </div>
+        <dl className="bookings-hero-stats">
+          <div><dt>Today</dt><dd>{todayCount}</dd></div>
+          <div><dt>Next 7 days</dt><dd>{weekCount}</dd></div>
+          <div><dt>Pending</dt><dd>{pendingRequests.length}</dd></div>
+        </dl>
+      </header>
+      {bookingNotice && <div className="success-notice" role="status"><Check size={16} aria-hidden="true" /> {bookingNotice}</div>}
       {error && !showForm && !decliningId && !reschedulingId && <div className="booking-error" role="alert">{error}</div>}
       {pendingRequests.length > 0 && <section className="panel approval-queue" aria-labelledby="approval-heading">
         <div className="panel-heading"><div><h2 id="approval-heading">Awaiting approval</h2>
@@ -1052,8 +1083,14 @@ function Bookings({ title }: { title: string }) {
           </div>;
         })}
       </section>}
-      <div className="booking-quick-views" role="group" aria-label="Booking views"><span>Quick views</span><button type="button" className={dateFilter === "today" && statusFilter === "all" ? "active" : ""} onClick={() => setQuickView("today")}>Today</button><button type="button" className={dateFilter === "upcoming" && statusFilter === "all" ? "active" : ""} onClick={() => setQuickView("upcoming")}>Upcoming</button><button type="button" className={statusFilter === "pending" ? "active" : ""} onClick={() => setQuickView("pending")}>Awaiting approval</button><button type="button" className={dateFilter === "past" ? "active" : ""} onClick={() => setQuickView("past")}>Past</button><button type="button" className={dateFilter === "all" && statusFilter === "all" ? "active" : ""} onClick={() => setQuickView("all")}>All</button></div>
-      <div className="panel table-panel">
+      <section className="panel table-panel bookings-panel" aria-labelledby="booking-list-heading">
+        <div className="bookings-panel-heading">
+          <h2 id="booking-list-heading">Appointments</h2>
+          <div className="table-results" role="status">Showing {visibleAppointments.length} of {workspace.appointments.length} bookings</div>
+        </div>
+        <div className="booking-quick-views" role="group" aria-label="Booking views">
+          {bookingViews.map((view) => <button type="button" key={view.id} aria-pressed={selectedView === view.id} className={selectedView === view.id ? "active" : ""} onClick={() => setQuickView(view.id)}>{view.label}</button>)}
+        </div>
         <div className="table-toolbar">
           <div className="table-search">
             <Search size={16} />
@@ -1064,7 +1101,6 @@ function Bookings({ title }: { title: string }) {
           <select aria-label="Sort bookings" value={sortOrder} onChange={(event) => setSortOrder(event.target.value as "soonest" | "latest")}><option value="soonest">Soonest first</option><option value="latest">Latest first</option></select>
           <button type="button" disabled={!visibleAppointments.length} onClick={exportBookings}><Download size={14} /> Export CSV</button>
         </div>
-        <div className="table-results" role="status">Showing {visibleAppointments.length} of {workspace.appointments.length} bookings</div>
         <div className="bookings-scroll" role="region" aria-label="Bookings table" tabIndex={0}>
         <div className="data-table bookings-table">
           <div className="data-row header">
@@ -1087,10 +1123,10 @@ function Bookings({ title }: { title: string }) {
                       {prettyTime(item.time)} · {item.duration} min
                     </small>
                   </span>
-                  <span className="booking-row-customer">
-                    <b>{customer?.name}</b>
-                    <small>{customer?.email}</small>
-                  </span>
+                  <div className="booking-row-customer">
+                    <i className="booking-customer-avatar" aria-hidden="true">{initials(customer?.name || "Guest")}</i>
+                    <span><b>{customer?.name || "Guest"}</b>{customer?.email && <small>{customer.email}</small>}</span>
+                  </div>
                   <span className="booking-row-service">
                     <b>{service?.name}</b>
                     <small>{staff?.name ?? "Unassigned"}</small>
@@ -1111,13 +1147,17 @@ function Bookings({ title }: { title: string }) {
                     </select>
                   </span>
                   <span className="booking-row-source">{item.source === "booking-page" ? "Booking page" : "Dashboard"}</span>
-                  <div className="booking-row-actions"><button type="button" onClick={() => setDetailId(item.id)}>Details</button><button disabled={(item.status !== "pending" && item.status !== "confirmed") || !item.rowVersion} onClick={() => { setReschedulingId(item.id); setReplacement(null); setError(""); }}>Reschedule</button></div>
+                  <div className="booking-row-actions">
+                    <button type="button" onClick={() => setDetailId(item.id)}>Details</button>
+                    {(item.status === "pending" || item.status === "confirmed") && Boolean(item.rowVersion) && <button type="button" onClick={() => { setReschedulingId(item.id); setReplacement(null); setError(""); }}>Reschedule</button>}
+                  </div>
                 </div>
               );
             })}
         </div>
         </div>
         {!visibleAppointments.length && <div className="bookings-empty">
+          <CalendarDays size={24} aria-hidden="true" />
           <p>{workspace.appointments.length ? "No bookings match these filters." : "No bookings yet."}</p>
           {workspace.appointments.length > 0 && <button className="secondary-action" onClick={() => {
             setSearch("");
@@ -1125,7 +1165,7 @@ function Bookings({ title }: { title: string }) {
             setDateFilter("all");
           }}>Clear filters</button>}
         </div>}
-      </div>
+      </section>
       {decliningId && <Modal title="Decline booking request?" onClose={() => { if (!updatingId) { setDecliningId(""); setError(""); } }}
         footer={<div className="dialog-actions">
           <button type="button" className="secondary-action" disabled={Boolean(updatingId)} onClick={() => { setDecliningId(""); setError(""); }}>Keep request</button>
@@ -1138,20 +1178,29 @@ function Bookings({ title }: { title: string }) {
       </Modal>}
       {detailId && <AppointmentDetailsModal appointmentId={detailId} onClose={() => setDetailId("")} />}
       {showForm && (
-        <Modal title="Create booking" onClose={() => { if (!submitting) setShowForm(false); }}
-          footer={<div className="dialog-actions">
+        <Modal title="Create booking" className="booking-composer" onClose={() => { if (!submitting) setShowForm(false); }}
+          footer={<div className="booking-composer-footer">
+            <div className="booking-selection-summary">
+              <Clock3 size={17} aria-hidden="true" />
+              <span>{selectedBookingSlot ? <><b>{bookingTime(selectedBookingSlot)}</b><small>{formatDate(form.date)}</small></> : "Select a time to continue"}</span>
+            </div>
+            <div className="dialog-actions">
             <button type="button" className="secondary-action" disabled={submitting} onClick={() => setShowForm(false)}>Cancel</button>
             <button type="button" className="solid-action" onClick={submit} disabled={submitting || bookingSlotsLoading || !form.customerId || !selectedBookingSlot}>
               {submitting ? "Creating…" : "Create booking"}
             </button>
+            </div>
           </div>}>
-          {!workspace.customers.length && <p className="dialog-description">Add a customer in Customers before creating a booking from the dashboard.</p>}
+          <fieldset className="booking-composer-fields" disabled={submitting}>
+          <legend>Appointment details</legend>
+          {!workspace.customers.length && <p className="dialog-description">Add a customer in Customers before creating a booking.</p>}
           <label>
             Customer
             <select
               value={form.customerId}
               onChange={(e) => setForm({ ...form, customerId: e.target.value })}
             >
+              {!workspace.customers.length && <option value="">No customers yet</option>}
               {workspace.customers.map((c) => (
                 <option value={c.id} key={c.id}>
                   {c.name}
@@ -1173,7 +1222,7 @@ function Bookings({ title }: { title: string }) {
                   .filter((s) => s.active)
                   .map((s) => (
                     <option value={s.id} key={s.id}>
-                      {s.name} · ${s.price}
+                      {s.name} · {s.duration} min · {new Intl.NumberFormat("en-US", { style: "currency", currency: workspace.business.currency }).format(s.price)}
                     </option>
                   ))}
               </select>
@@ -1195,29 +1244,44 @@ function Bookings({ title }: { title: string }) {
               </select>
             </label>
           </div>
-          <div className="field-pair">
+          </fieldset>
+          <fieldset className="booking-composer-fields booking-composer-schedule" disabled={submitting}>
+            <legend>Find a time</legend>
+            <div className="booking-date-toolbar">
             <label>
               Date
               <input
                 type="date"
+                min={today}
                 value={form.date}
-                onChange={(e) => { setSlotIndex(""); setForm({ ...form, date: e.target.value }); }}
+                onChange={(e) => changeBookingDate(e.target.value)}
               />
             </label>
-            <label>
-              Available time
-              <select value={slotIndex} disabled={bookingSlotsLoading || submitting} onChange={(event) => setSlotIndex(event.target.value)}>
-                <option value="">{bookingSlotsLoading ? "Checking availability…" : "Choose a time"}</option>
-                {bookingSlots.map((slot, index) => <option key={`${slot.starts_at}:${slot.staff_id}:${slot.session_id ?? "new"}`} value={index}>
-                  {bookingTime(slot)} · {workspace.staff.find((member) => member.id === slot.staff_id)?.name ?? "Team member"}
-                  {slot.session_id && ` · ${slot.remaining_capacity} seats left`}
-                </option>)}
-              </select>
-            </label>
-          </div>
+            <div className="booking-date-navigation">
+              <button type="button" aria-label="Previous booking date" disabled={!form.date || form.date <= today} onClick={() => changeBookingDate(shiftCalendarDate(form.date, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
+              <button type="button" aria-label="Next booking date" onClick={() => changeBookingDate(shiftCalendarDate(form.date || today, 1))}><ChevronRight size={18} aria-hidden="true" /></button>
+            </div>
+            </div>
+            {bookingSlotsLoading && <p className="booking-slot-state" role="status"><Clock3 size={17} aria-hidden="true" /> Checking available times…</p>}
+            {bookingSlotsError && <div className="booking-slot-state" role="alert">
+              <p>{bookingSlotsError}</p>
+              <button type="button" className="secondary-action" onClick={() => setBookingSlotRefresh((value) => value + 1)}>Retry</button>
+            </div>}
+            {!bookingSlotsLoading && !bookingSlotsError && bookingSlots.length > 0 && <div className="booking-time-options" role="group" aria-label="Available times">
+              {bookingSlots.map((slot, index) => <label className="booking-time-option" key={`${slot.starts_at}:${slot.staff_id}:${slot.session_id ?? "new"}`}>
+                <input className="sr-only" type="radio" name="dashboard-booking-time" checked={slotIndex === String(index)} onChange={() => setSlotIndex(String(index))} />
+                <strong>{bookingTime(slot)}</strong>
+                <span>{workspace.staff.find((member) => member.id === slot.staff_id)?.name ?? "Team member"}{slot.session_id && ` · ${slot.remaining_capacity} left`}</span>
+              </label>)}
+            </div>}
+            {!bookingSlotsLoading && !bookingSlotsError && bookingSlots.length === 0 && <div className="booking-slot-state">
+              <CalendarDays size={19} aria-hidden="true" />
+              {form.serviceId && form.date ? <div><b>No openings on {formatDate(form.date)}</b><p>Try another date or team member.</p></div>
+                : <p>{form.serviceId ? "Choose a date to see openings." : "An active service is required to see openings."}</p>}
+              {form.serviceId && form.date && <button type="button" className="secondary-action" onClick={() => changeBookingDate(shiftCalendarDate(form.date, 1))}>Try next day <ArrowRight size={14} aria-hidden="true" /></button>}
+            </div>}
+          </fieldset>
           {error && <p className="form-error" role="alert">{error}</p>}
-          {bookingSlotsError && <p className="form-error" role="alert">{bookingSlotsError}</p>}
-          {!bookingSlotsLoading && !bookingSlotsError && form.serviceId && form.date && !bookingSlots.length && <p>No times on this date. Try another date or team member.</p>}
         </Modal>
       )}
       {selectedReschedule && <Modal title="Reschedule appointment" onClose={() => { if (!rescheduling) setReschedulingId(""); }}>
@@ -1226,7 +1290,7 @@ function Bookings({ title }: { title: string }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="solid-action full" onClick={saveReschedule} disabled={rescheduling || !replacement}>{rescheduling ? "Rescheduling…" : "Save new time"}</button>
       </Modal>}
-    </>
+    </div>
   );
 }
 
@@ -3900,12 +3964,14 @@ function Modal({
   onClose,
   children,
   footer,
+  className = "",
   wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  className?: string;
   wide?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -3943,7 +4009,7 @@ function Modal({
   }, []);
   return (
     <div className="modal-backdrop">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={wide ? "modal-card wide" : "modal-card"}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={`modal-card${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button aria-label="Close dialog" onClick={onClose}>
