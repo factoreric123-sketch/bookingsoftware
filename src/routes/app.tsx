@@ -109,6 +109,7 @@ const navigation: { label: Section; icon: typeof LayoutDashboard; group: "Operat
   { label: "Settings", icon: Settings, group: "Business" },
 ];
 const navigationGroups = ["Operate", "Setup", "Engage", "Business"] as const;
+const compactSections: Section[] = ["Overview", "Calendar", "Bookings", "Customers"];
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -120,7 +121,7 @@ function Dashboard() {
     ? user.user_metadata["full_name"].trim() : user?.email ?? "Account";
   const section = sectionFromSlug(search.section);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const menuRef = useRef<HTMLButtonElement>(null);
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
   const closeMenuRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!mobileOpen) return;
@@ -138,7 +139,7 @@ function Dashboard() {
       compact.removeEventListener("change", close);
       document.removeEventListener("keydown", handleKey);
       document.body.style.overflow = priorOverflow;
-      if (compact.matches) menuRef.current?.focus();
+      if (compact.matches) drawerTriggerRef.current?.focus();
     };
   }, [mobileOpen]);
   const [hasMembership, setHasMembership] = useState<boolean | null>(null);
@@ -156,6 +157,11 @@ function Dashboard() {
     return label === "Booking Page";
   };
   const visibleNavigation = navigation.filter((item) => canView(item.label));
+  const compactNavigation = visibleNavigation.filter((item) => compactSections.includes(item.label));
+  const openNavigation = (event: React.MouseEvent<HTMLButtonElement>) => {
+    drawerTriggerRef.current = event.currentTarget;
+    setMobileOpen(true);
+  };
   useEffect(() => {
     if (workspace.business.id && !canView(section)) {
       void navigate({ to: "/app", search: { section: sectionSlugs[visibleNavigation[0]?.label ?? "Booking Page"] }, replace: true });
@@ -204,7 +210,7 @@ function Dashboard() {
           </span>
         </div>
         {switchError && <p className="booking-error" role="alert">{switchError}</p>}
-        <nav>
+        <nav aria-label="All workspace sections">
           {navigationGroups.map((group) => {
             const items = visibleNavigation.filter((item) => item.group === group);
             return items.length ? <div className="nav-group" key={group}><span className="nav-group-label">{group}</span>{items.map(({ label, icon: Icon }) => (
@@ -228,7 +234,7 @@ function Dashboard() {
       </aside>
       <div className="app-main" inert={mobileOpen}>
         <header className="app-topbar">
-          <button ref={menuRef} className="app-menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
+          <button className="app-menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={mobileOpen} onClick={openNavigation}>
             <Menu size={20} />
           </button>
           <WorkspaceSearch onNavigate={openSection} visibleSections={visibleNavigation.map((item) => item.label)} />
@@ -256,6 +262,16 @@ function Dashboard() {
         <main className="dashboard-content">
           <SectionView section={canView(section) ? section : visibleNavigation[0]?.label ?? "Booking Page"} onNavigate={openSection} />
         </main>
+        <nav className="workspace-quick-nav" aria-label="Quick workspace navigation">
+          {compactNavigation.map(({ label, icon: Icon }) => (
+            <button key={label} type="button" aria-current={section === label ? "page" : undefined} onClick={() => openSection(label)}>
+              <Icon size={20} aria-hidden="true" /><span>{label}</span>
+            </button>
+          ))}
+          <button type="button" aria-controls="workspace-navigation" aria-expanded={mobileOpen} onClick={openNavigation}>
+            <MoreHorizontal size={20} aria-hidden="true" /><span>More</span>
+          </button>
+        </nav>
       </div>
     </div>
   );
@@ -363,6 +379,7 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
     };
   });
   const completedSetup = [Boolean(workspace.business.name), workspace.services.length > 0, Object.values(workspace.business.hours).some((item) => item.enabled), workspace.staff.length > 0, Boolean(workspace.business.bookingPagePublished)].filter(Boolean).length;
+  const chartPeak = Math.max(1, ...chart.map((day) => day.bookings));
   const activeAppointments = workspace.appointments.filter((item) => item.status !== "cancelled");
   const revenueLabel = new Intl.NumberFormat("en-US", { style: "currency", currency: workspace.business.currency ?? "USD", maximumFractionDigits: 2 }).format(revenue);
   const bookingRate = activeAppointments.length ? `${Math.round((activeAppointments.filter((item) => item.status === "confirmed" || item.status === "completed").length / activeAppointments.length) * 100)}%` : "—";
@@ -421,18 +438,18 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
               <AreaChart data={chart}>
                 <defs>
                   <linearGradient id="bookingFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#6d5dfc" stopOpacity={0.35} />
-                    <stop offset="1" stopColor="#6d5dfc" stopOpacity={0} />
+                    <stop offset="0" stopColor="#128776" stopOpacity={0.29} />
+                    <stop offset="1" stopColor="#128776" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececf2" />
                 <XAxis dataKey="day" axisLine={false} tickLine={false} fontSize={11} />
-                <YAxis axisLine={false} tickLine={false} fontSize={11} />
+                <YAxis allowDecimals={false} tickCount={Math.min(chartPeak + 1, 5)} width={32} axisLine={false} tickLine={false} fontSize={12} />
                 <Tooltip />
                 <Area
                   type="monotone"
                   dataKey="bookings"
-                  stroke="#6d5dfc"
+                  stroke="#08776a"
                   strokeWidth={2.5}
                   fill="url(#bookingFill)"
                 />
@@ -444,7 +461,7 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
           <div className="panel-heading">
             <div>
               <h2>Today’s schedule</h2>
-              <p>{todays.length} appointments</p>
+              <p>{todays.length} {todays.length === 1 ? "appointment" : "appointments"}</p>
             </div>
             <button onClick={() => onNavigate("Calendar")}>View calendar</button>
           </div>

@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import designCss from "../design-system.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppStoreProvider } from "../lib/app-store";
 import { AuthProvider } from "../lib/auth-context";
@@ -90,10 +91,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@Avello" },
     ],
     links: [
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..750&display=swap" },
       {
         rel: "stylesheet",
         href: appCss,
       },
+      { rel: "stylesheet", href: designCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
