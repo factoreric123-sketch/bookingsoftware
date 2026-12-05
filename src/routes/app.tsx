@@ -1,15 +1,6 @@
 import { pageHead } from "../lib/page-head";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -109,6 +100,9 @@ const navigation: { label: Section; icon: typeof LayoutDashboard; group: "Operat
   { label: "Settings", icon: Settings, group: "Business" },
 ];
 const navigationGroups = ["Operate", "Setup", "Engage", "Business"] as const;
+const BookingActivityChart = lazy(() => import("../components/BookingActivityChart").catch(() => ({
+  default: () => <div className="activity-placeholder" role="status">Chart unavailable. View the daily counts below.</div>,
+})));
 const compactSections: Section[] = ["Overview", "Calendar", "Bookings", "Customers"];
 
 function Dashboard() {
@@ -193,6 +187,7 @@ function Dashboard() {
   </main>;
   return (
     <div className="app-layout">
+      <a className="workspace-skip-link" href="#workspace-main" tabIndex={mobileOpen ? -1 : undefined}>Skip to workspace content</a>
       {mobileOpen && <div className="workspace-drawer-scrim" aria-hidden="true" onClick={() => setMobileOpen(false)} />}
       <aside id="workspace-navigation" aria-label="Workspace navigation" className={mobileOpen ? "app-sidebar mobile-open" : "app-sidebar"}>
         <div className="app-logo">
@@ -259,7 +254,7 @@ function Dashboard() {
             </span>
           </div>
         )}
-        <main className="dashboard-content">
+        <main id="workspace-main" className="dashboard-content" tabIndex={-1}>
           <SectionView section={canView(section) ? section : visibleNavigation[0]?.label ?? "Booking Page"} onNavigate={openSection} />
         </main>
         <nav className="workspace-quick-nav" aria-label="Quick workspace navigation">
@@ -281,10 +276,14 @@ function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section
   const { workspace } = useAppStore();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) {
+      if (event.defaultPrevented || event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable], [role='dialog']")) return;
+      if (inputRef.current && !inputRef.current.closest("[inert]")) {
         event.preventDefault(); inputRef.current?.focus();
       }
     };
@@ -294,14 +293,52 @@ function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section
   const normalized = query.trim().toLowerCase();
   const results = normalized ? [
     ...visibleSections.filter((label) => label.toLowerCase().includes(normalized)).map((label) => ({ key: `section-${label}`, label, detail: "Workspace", section: label })),
-    ...workspace.customers.filter((item) => `${item.name} ${item.email} ${item.phone}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ key: `customer-${item.id}`, label: item.name, detail: item.email || "Customer", section: "Customers" as Section })),
-    ...workspace.services.filter((item) => item.name.toLowerCase().includes(normalized)).slice(0, 3).map((item) => ({ key: `service-${item.id}`, label: item.name, detail: item.active ? "Active service" : "Inactive service", section: "Services" as Section })),
+    ...(visibleSections.includes("Customers") ? workspace.customers.filter((item) => `${item.name} ${item.email} ${item.phone}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ key: `customer-${item.id}`, label: item.name, detail: item.email || "Customer", section: "Customers" as Section })) : []),
+    ...(visibleSections.includes("Services") ? workspace.services.filter((item) => item.name.toLowerCase().includes(normalized)).slice(0, 3).map((item) => ({ key: `service-${item.id}`, label: item.name, detail: item.active ? "Active service" : "Inactive service", section: "Services" as Section })) : []),
   ].slice(0, 8) : [];
+  const expanded = focused && Boolean(normalized);
+  const activeResult = expanded ? results[activeIndex] : undefined;
+  const closeResults = () => { setFocused(false); setActiveIndex(-1); };
+  const selectResult = (section: Section) => {
+    onNavigate(section);
+    setQuery("");
+    closeResults();
+    document.getElementById("workspace-main")?.focus({ preventScroll: true });
+  };
+  const handleSearchKeys = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && expanded) {
+      event.preventDefault();
+      closeResults();
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && results.length) {
+      event.preventDefault();
+      setFocused(true);
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      const next = activeIndex < 0 ? (offset === 1 ? 0 : results.length - 1) : (activeIndex + offset + results.length) % results.length;
+      setActiveIndex(next);
+      document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && activeResult) {
+      event.preventDefault();
+      selectResult(activeResult.section);
+    }
+  };
   return <div className="workspace-search">
-    <div className="global-search"><Search size={16} /><input ref={inputRef} aria-label="Search workspace" value={query} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(false), 120)} onChange={(event) => setQuery(event.target.value)} placeholder="Search workspace…" /><kbd>/</kbd></div>
-    {focused && normalized && <div className="workspace-search-results" role="listbox" aria-label="Workspace search results">
-      {results.map((result) => <button type="button" role="option" aria-selected="false" key={result.key} onMouseDown={(event) => event.preventDefault()} onClick={() => { onNavigate(result.section); setQuery(""); setFocused(false); }}><span><b>{result.label}</b><small>{result.detail}</small></span><ArrowRight size={14} /></button>)}
-      {!results.length && <p>No matching pages, customers, or services.</p>}
+    <div className="global-search">
+      <Search size={16} aria-hidden="true" />
+      <input ref={inputRef} role="combobox" aria-label="Search workspace" aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
+        aria-autocomplete="list" aria-activedescendant={activeResult ? `${listId}-${activeIndex}` : undefined}
+        autoComplete="off" spellCheck={false} value={query} onFocus={() => setFocused(true)} onBlur={closeResults}
+        onChange={(event) => { setQuery(event.target.value); setActiveIndex(-1); setFocused(true); }} onKeyDown={handleSearchKeys} placeholder="Search workspace…" />
+      <kbd aria-hidden="true">/</kbd>
+    </div>
+    {expanded && <div className="workspace-search-results">
+      <div id={listId} role="listbox" aria-label="Workspace search results">
+        {results.map((result, index) => <button type="button" role="option" tabIndex={-1} id={`${listId}-${index}`} aria-selected={index === activeIndex}
+          key={result.key} onMouseDown={(event) => event.preventDefault()} onClick={() => selectResult(result.section)}>
+          <span><b>{result.label}</b><small>{result.detail}</small></span><ArrowRight size={14} aria-hidden="true" />
+        </button>)}
+      </div>
+      {!results.length && <p role="status">No matching pages, customers, or services.</p>}
     </div>}
   </div>;
 }
@@ -434,28 +471,14 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
             <span className="date-filter">Last 7 days</span>
           </div>
           <div className="chart-box">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chart}>
-                <defs>
-                  <linearGradient id="bookingFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#128776" stopOpacity={0.29} />
-                    <stop offset="1" stopColor="#128776" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececf2" />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} fontSize={11} />
-                <YAxis allowDecimals={false} tickCount={Math.min(chartPeak + 1, 5)} width={32} axisLine={false} tickLine={false} fontSize={12} />
-                <Tooltip />
-                <Area
-                  type="monotone"
-                  dataKey="bookings"
-                  stroke="#08776a"
-                  strokeWidth={2.5}
-                  fill="url(#bookingFill)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<div className="activity-placeholder" role="status">Loading booking activity…</div>}>
+              <BookingActivityChart data={chart} peak={chartPeak} />
+            </Suspense>
           </div>
+          <details className="activity-counts">
+            <summary>View daily counts</summary>
+            <dl>{chart.map(({ day, bookings }) => <div key={day}><dt>{day}</dt><dd>{bookings}</dd></div>)}</dl>
+          </details>
         </section>
         <section className="panel today-panel">
           <div className="panel-heading">

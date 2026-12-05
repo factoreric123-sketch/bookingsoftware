@@ -45,6 +45,22 @@
 .app-topbar .top-avatar { color: #174b43; background: #d7f1e9; }
 .app-topbar .view-booking { min-height: var(--av-control-height); border-color: var(--av-border); border-radius: var(--av-radius); font-size: var(--av-caption); }
 .workspace-quick-nav { display: none; }
+.workspace-skip-link { position: fixed; z-index: 110; inset: 12px auto auto 12px; transform: translateY(calc(-100% - 16px)); padding: 10px 14px; border-radius: var(--av-radius); background: var(--av-navy); color: var(--av-surface); font-weight: 650; }
+.workspace-skip-link:focus { transform: translateY(0); }
+#workspace-main { scroll-margin-top: 72px; }
+.workspace-search-results { max-height: min(52dvh, 380px); overflow: auto; overscroll-behavior: contain; border-color: var(--av-border); border-radius: var(--av-panel-radius); }
+.workspace-search-results button { gap: 10px; min-height: 44px; padding: 8px 12px; color: var(--av-ink); }
+.workspace-search-results button[aria-selected="true"], .workspace-search-results button:hover { background: var(--av-tint); color: var(--av-primary); }
+.workspace-search-results button > span { min-width: 0; overflow-wrap: anywhere; }
+.workspace-search-results button > svg { flex-shrink: 0; }
+.workspace-search-results b { font-size: var(--av-body); }
+.workspace-search-results :is(small, p) { color: var(--av-muted); font-size: var(--av-caption); }
+.activity-placeholder { height: 100%; display: grid; place-items: center; color: var(--av-muted); background: var(--av-canvas); border-radius: var(--av-radius); font-size: var(--av-body); }
+.activity-counts { margin-top: 10px; color: var(--av-muted); font-size: var(--av-caption); }
+.activity-counts summary { width: fit-content; min-height: 44px; align-content: center; color: var(--av-primary); cursor: pointer; font-weight: 650; }
+.activity-counts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(75px, 1fr)); gap: 8px; margin: 4px 0 0; }
+.activity-counts dl > div { padding: 8px; border: 1px solid var(--av-border); border-radius: var(--av-radius); }
+.activity-counts dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--av-ink); }
 
 .app-layout .page-header { gap: 16px; margin-bottom: 24px; align-items: flex-start; }
 .app-layout .page-header h1 { margin: 0 0 8px; font-size: clamp(1.85rem, 2.7vw, 2.45rem); font-weight: 740; letter-spacing: -.047em; line-height: 1.1; }
