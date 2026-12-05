@@ -61,6 +61,7 @@
 .activity-counts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(75px, 1fr)); gap: 8px; margin: 4px 0 0; }
 .activity-counts dl > div { padding: 8px; border: 1px solid var(--av-border); border-radius: var(--av-radius); }
 .activity-counts dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--av-ink); }
+.agenda-occupied { display: block; width: fit-content; padding: 4px 8px; border-radius: var(--av-radius); background: var(--av-canvas); color: var(--av-muted); font-size: var(--av-caption); }
 
 .app-layout .page-header { gap: 16px; margin-bottom: 24px; align-items: flex-start; }
 .app-layout .page-header h1 { margin: 0 0 8px; font-size: clamp(1.85rem, 2.7vw, 2.45rem); font-weight: 740; letter-spacing: -.047em; line-height: 1.1; }

@@ -40,6 +40,8 @@ function BookingPage() {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [hold, setHold] = useState<Hold | null>(null);
+  const [reservedSlot, setReservedSlot] = useState<Slot | null>(null);
+  const [holdServiceId, setHoldServiceId] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [details, setDetails] = useState({ name: "", email: "", phone: "", notes: "" });
   const [intakeAnswers, setIntakeAnswers] = useState<Record<string, unknown>>({});
@@ -47,7 +49,7 @@ function BookingPage() {
   const [error, setError] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [holdRequestKey, setHoldRequestKey] = useState(() => crypto.randomUUID());
-  const [confirmRequestKey] = useState(() => crypto.randomUUID());
+  const [confirmRequestKey, setConfirmRequestKey] = useState(() => crypto.randomUUID());
   const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
 
   useEffect(() => {
@@ -104,13 +106,16 @@ function BookingPage() {
   };
 
   const reserve = async () => {
-    if (!page || !slot) return;
+    if (!page || !slot || loading) return;
     setLoading(true);
     setError("");
     try {
       const created = await invokeBackend<Hold>("create_booking_hold", { p_booking_page_id: page.booking_page_id, p_service_id: serviceId, p_staff_id: slot.staff_id, p_session_id: slot.session_id, p_starts_at: slot.starts_at, p_addon_quantities: [], p_seat_count: 1, p_request_key: holdRequestKey });
       setSecondsLeft(Math.max(0, Math.floor((new Date(created.expires_at).getTime() - Date.now()) / 1000)));
       setHold(created);
+      setReservedSlot(slot);
+      setHoldServiceId(serviceId);
+      setConfirmRequestKey(crypto.randomUUID());
       setIntakeAnswers({});
       setStep("details");
     } catch (caught) {
@@ -121,7 +126,7 @@ function BookingPage() {
   };
 
   const confirm = async () => {
-    if (!hold || !details.name || !details.email) return;
+    if (!hold || loading || secondsLeft === 0 || !details.name.trim() || !details.email.trim()) return;
     setLoading(true);
     setError("");
     try {
@@ -137,12 +142,18 @@ function BookingPage() {
   };
 
   const chooseAnotherTime = () => {
-    setHold(null);
     setSlot(null);
     setError("");
     setHoldRequestKey(crypto.randomUUID());
     setAvailabilityRefresh((value) => value + 1);
     setStep("date");
+  };
+
+  const returnToReservedTime = () => {
+    if (!hold || !reservedSlot || secondsLeft === 0 || loading) return;
+    setServiceId(holdServiceId);
+    setError("");
+    setStep("details");
   };
 
   if (loading && !page) return <div className="public-booking"><main className="booking-card" role="status"><Loader2 className="spin"/> Loading secure booking page…</main></div>;
@@ -155,8 +166,8 @@ function BookingPage() {
     <header><div className="public-brand" style={{ background: accent }}>{page.business.name.charAt(0)}</div><div><b>{page.title || page.business.name}</b><span>{page.location.name}</span></div></header>
     <main className="booking-card" style={{ "--booking-accent": accent } as React.CSSProperties}>
       {step === "service" && <section><span className="booking-kicker">WELCOME TO {page.business.name.toUpperCase()}</span><h1>What would you like to book?</h1><p>{page.description || (page.staff_selection_enabled ? "Choose a service and team member." : "Choose a service to see available times.")}</p><div className="public-service-list">{page.services.map((item) => <button aria-pressed={serviceId === item.service_id} className={serviceId === item.service_id ? "selected" : ""} onClick={() => { setServiceId(item.service_id); setStaffId(null); }} key={item.service_id}><i style={{ background: accent }}><Clock3 size={18}/></i><div><b>{item.name}</b><small>{item.description}</small><span>{item.duration_minutes} min · {money(item.price_minor, item.currency)}{item.appointment_type === "group" ? ` · Group (${item.capacity} seats)` : ""}</span></div><em>{serviceId === item.service_id ? <Check size={15}/> : <ArrowRight size={16}/>}</em></button>)}</div>{serviceId && page.staff_selection_enabled && <div className="staff-picker"><b>Choose a team member</b><div><button aria-pressed={!staffId} className={!staffId ? "selected" : ""} onClick={() => setStaffId(null)}><span>★</span><small>Anyone available</small></button>{page.staff.map((member) => <button aria-pressed={staffId === member.staff_id} className={staffId === member.staff_id ? "selected" : ""} onClick={() => setStaffId(member.staff_id)} key={member.staff_id}><span>{member.display_name.split(" ").map((part) => part[0]).join("")}</span><small>{member.display_name}</small></button>)}</div></div>}<button className="booking-continue" disabled={!serviceId} onClick={() => setStep("date")}>Choose a time <ArrowRight size={16}/></button></section>}
-      {step === "date" && <section><button className="booking-back" onClick={() => setStep("service")}><ArrowLeft size={15}/>Services & staff</button><span className="booking-kicker">{service?.name}</span><h1>Pick a date and time.</h1><p>Times shown in {page.location.timezone}.</p><label className="booking-date-input">Booking date<input type="date" min={today} max={lastDate} value={date} onChange={(event) => selectDate(event.target.value)} /></label><div className="date-strip">{dates.map((item) => { const value = new Date(`${item}T12:00:00Z`); return <button aria-pressed={date === item} aria-label={value.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })} className={date === item ? "selected" : ""} onClick={() => selectDate(item)} key={item}><small>{value.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" })}</small><b>{value.getUTCDate()}</b><span>{value.toLocaleDateString("en-US", { timeZone: "UTC", month: "short" })}</span></button>; })}</div>{date && <div className="slot-grid">{loading ? <div role="status"><Loader2 className="spin"/>Loading times…</div> : slots.length ? slots.map((item) => <button aria-pressed={slot?.starts_at === item.starts_at && slot.staff_id === item.staff_id} className={slot?.starts_at === item.starts_at && slot.staff_id === item.staff_id ? "selected" : ""} onClick={() => setSlot(item)} key={`${item.starts_at}-${item.staff_id}`}>{time(item.starts_at, item.timezone)}{service?.appointment_type === "group" ? ` · ${item.remaining_capacity} ${item.remaining_capacity === 1 ? "seat" : "seats"} left` : ""}</button>) : <div className="no-slots">No times available on this date.</div>}</div>}{error && <div className="booking-error" role="alert">{error}</div>}<button className="booking-continue" disabled={!slot || loading} onClick={reserve}>{loading ? <Loader2 className="spin" size={16}/> : <>Reserve this time <ArrowRight size={16}/></>}</button></section>}
-      {step === "details" && hold && <section><span className="booking-kicker">TIME RESERVED · {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span><h1>Your details.</h1><p>Finish before the reservation expires.</p><div className="booking-summary"><CalendarDays size={18}/><div><b>{service?.name}</b><span>{slot && shortDate(slot.starts_at, slot.timezone)} at {slot && time(slot.starts_at, slot.timezone)} · {money(hold.price.price_minor, hold.price.currency)}</span></div></div><form onSubmit={(event) => { event.preventDefault(); void confirm(); }}><div className="public-fields"><label>Full name<div><UserRound size={16}/><input required value={details.name} onChange={(event) => setDetails({ ...details, name: event.target.value })}/></div></label><label>Email address<input required type="email" value={details.email} onChange={(event) => setDetails({ ...details, email: event.target.value })}/></label><label>Phone number<input type="tel" value={details.phone} onChange={(event) => setDetails({ ...details, phone: event.target.value })}/></label><label>Anything we should know? <small>Optional</small><textarea value={details.notes} onChange={(event) => setDetails({ ...details, notes: event.target.value })}/></label>{hold.intake_form && <BookingIntakeFields form={hold.intake_form} answers={intakeAnswers} disabled={loading} onChange={(key, value) => setIntakeAnswers((current) => ({ ...current, [key]: value }))} />}</div>{secondsLeft === 0 && <><div className="booking-error" role="alert">This reservation expired. Choose another time.</div><button type="button" className="booking-back" onClick={chooseAnotherTime}><ArrowLeft size={15}/>Choose another time</button></>}{error && <div className="booking-error" role="alert">{error}</div>}<button className="booking-continue" disabled={!details.name.trim() || !details.email.trim() || loading || secondsLeft === 0} type="submit">{loading ? <Loader2 className="spin" size={16}/> : <>Confirm booking <Check size={16}/></>}</button></form><small className="privacy-note"><ShieldCheck size={14}/>Your booking is protected by Avello’s secure scheduling system.</small></section>}
+      {step === "date" && <section><button className="booking-back" onClick={() => setStep("service")}><ArrowLeft size={15}/>Services & staff</button><span className="booking-kicker">{service?.name}</span><h1>Pick a date and time.</h1>{hold && reservedSlot && secondsLeft > 0 && <div className="booking-summary"><Clock3 size={18} aria-hidden="true" /><div><b>{time(reservedSlot.starts_at, reservedSlot.timezone)} is still held until its timer ends.</b><button type="button" className="booking-back" disabled={loading} onClick={returnToReservedTime}>Return to reserved time</button></div></div>}<p>Times shown in {page.location.timezone}.</p><label className="booking-date-input">Booking date<input type="date" min={today} max={lastDate} value={date} onChange={(event) => selectDate(event.target.value)} /></label><div className="date-strip">{dates.map((item) => { const value = new Date(`${item}T12:00:00Z`); return <button aria-pressed={date === item} aria-label={value.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })} className={date === item ? "selected" : ""} onClick={() => selectDate(item)} key={item}><small>{value.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" })}</small><b>{value.getUTCDate()}</b><span>{value.toLocaleDateString("en-US", { timeZone: "UTC", month: "short" })}</span></button>; })}</div>{date && <div className="slot-grid">{loading ? <div role="status"><Loader2 className="spin"/>Loading times…</div> : slots.length ? slots.map((item) => <button aria-pressed={slot?.starts_at === item.starts_at && slot.staff_id === item.staff_id} className={slot?.starts_at === item.starts_at && slot.staff_id === item.staff_id ? "selected" : ""} onClick={() => setSlot(item)} key={`${item.starts_at}-${item.staff_id}`}>{time(item.starts_at, item.timezone)}{service?.appointment_type === "group" ? ` · ${item.remaining_capacity} ${item.remaining_capacity === 1 ? "seat" : "seats"} left` : ""}</button>) : <div className="no-slots">No times available on this date.</div>}</div>}{error && <div className="booking-error" role="alert">{error}</div>}<button className="booking-continue" disabled={!slot || loading} onClick={reserve}>{loading ? <Loader2 className="spin" size={16}/> : <>Reserve this time <ArrowRight size={16}/></>}</button></section>}
+      {step === "details" && hold && <section><button type="button" className="booking-back" disabled={loading} onClick={chooseAnotherTime}><ArrowLeft size={15} aria-hidden="true" />Choose another time</button><span className="booking-kicker">TIME RESERVED · {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</span><h1>Your details.</h1><p>Finish before the reservation expires.</p><div className="booking-summary"><CalendarDays size={18}/><div><b>{service?.name}</b><span>{reservedSlot && shortDate(reservedSlot.starts_at, reservedSlot.timezone)} at {reservedSlot && time(reservedSlot.starts_at, reservedSlot.timezone)} · {money(hold.price.price_minor, hold.price.currency)}</span></div></div><form onSubmit={(event) => { event.preventDefault(); void confirm(); }}><div className="public-fields"><label>Full name<div><UserRound size={16}/><input required value={details.name} onChange={(event) => setDetails({ ...details, name: event.target.value })}/></div></label><label>Email address<input required type="email" value={details.email} onChange={(event) => setDetails({ ...details, email: event.target.value })}/></label><label>Phone number<input type="tel" value={details.phone} onChange={(event) => setDetails({ ...details, phone: event.target.value })}/></label><label>Anything we should know? <small>Optional</small><textarea value={details.notes} onChange={(event) => setDetails({ ...details, notes: event.target.value })}/></label>{hold.intake_form && <BookingIntakeFields form={hold.intake_form} answers={intakeAnswers} disabled={loading} onChange={(key, value) => setIntakeAnswers((current) => ({ ...current, [key]: value }))} />}</div>{secondsLeft === 0 && <div className="booking-error" role="alert">This reservation expired. Choose another time.</div>}{error && <div className="booking-error" role="alert">{error}</div>}<button className="booking-continue" disabled={!details.name.trim() || !details.email.trim() || loading || secondsLeft === 0} type="submit">{loading ? <Loader2 className="spin" size={16}/> : <>Confirm booking <Check size={16}/></>}</button></form><small className="privacy-note"><ShieldCheck size={14}/>Your booking is protected by Avello’s secure scheduling system.</small></section>}
     </main>
     <footer>Powered by <b>Avello</b></footer>
   </div>;

@@ -77,7 +77,11 @@ const sectionFromSlug = (value: unknown): Section =>
   (Object.entries(sectionSlugs).find(([, slug]) => slug === value)?.[0] as Section | undefined) ?? "Overview";
 
 export const Route = createFileRoute("/app")({
-  validateSearch: (search: Record<string, unknown>) => ({ section: typeof search["section"] === "string" ? search["section"] : undefined }),
+  validateSearch: (search: Record<string, unknown>): { section?: string | undefined; record?: string | undefined; action?: "new-booking" | undefined } => ({
+    section: typeof search["section"] === "string" ? search["section"] : undefined,
+    record: typeof search["record"] === "string" ? search["record"] : undefined,
+    action: search["action"] === "new-booking" ? "new-booking" as const : undefined,
+  }),
   head: () => pageHead("Avello \u2014 Business workspace", "Manage your Avello appointments, customers, team, payments, and business analytics."),
   component: Dashboard,
 });
@@ -100,6 +104,8 @@ const navigation: { label: Section; icon: typeof LayoutDashboard; group: "Operat
   { label: "Settings", icon: Settings, group: "Business" },
 ];
 const navigationGroups = ["Operate", "Setup", "Engage", "Business"] as const;
+type SectionTarget = { record?: string; action?: "new-booking" };
+type OpenSection = (section: Section, target?: SectionTarget) => void;
 const BookingActivityChart = lazy(() => import("../components/BookingActivityChart").catch(() => ({
   default: () => <div className="activity-placeholder" role="status">Chart unavailable. View the daily counts below.</div>,
 })));
@@ -161,9 +167,9 @@ function Dashboard() {
       void navigate({ to: "/app", search: { section: sectionSlugs[visibleNavigation[0]?.label ?? "Booking Page"] }, replace: true });
     }
   }, [section, workspace.business.id, workspace.memberRole, workspace.memberPermissions]);
-  const openSection = (target: Section) => {
+  const openSection: OpenSection = (target, destination) => {
     if (!canView(target)) return;
-    void navigate({ to: "/app", search: { section: sectionSlugs[target] } });
+    void navigate({ to: "/app", search: { section: sectionSlugs[target], ...destination } });
     setMobileOpen(false);
   };
   useEffect(() => {
@@ -272,7 +278,7 @@ function Dashboard() {
   );
 }
 
-function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section: Section) => void; visibleSections: Section[] }) {
+function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: OpenSection; visibleSections: Section[] }) {
   const { workspace } = useAppStore();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
@@ -299,8 +305,9 @@ function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section
   const expanded = focused && Boolean(normalized);
   const activeResult = expanded ? results[activeIndex] : undefined;
   const closeResults = () => { setFocused(false); setActiveIndex(-1); };
-  const selectResult = (section: Section) => {
-    onNavigate(section);
+  const selectResult = (result: (typeof results)[number]) => {
+    const record = result.key.startsWith("customer-") || result.key.startsWith("service-") ? result.key.slice(result.key.indexOf("-") + 1) : undefined;
+    onNavigate(result.section, record ? { record } : undefined);
     setQuery("");
     closeResults();
     document.getElementById("workspace-main")?.focus({ preventScroll: true });
@@ -319,7 +326,7 @@ function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section
       document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter" && activeResult) {
       event.preventDefault();
-      selectResult(activeResult.section);
+      selectResult(activeResult);
     }
   };
   return <div className="workspace-search">
@@ -334,7 +341,7 @@ function WorkspaceSearch({ onNavigate, visibleSections }: { onNavigate: (section
     {expanded && <div className="workspace-search-results">
       <div id={listId} role="listbox" aria-label="Workspace search results">
         {results.map((result, index) => <button type="button" role="option" tabIndex={-1} id={`${listId}-${index}`} aria-selected={index === activeIndex}
-          key={result.key} onMouseDown={(event) => event.preventDefault()} onClick={() => selectResult(result.section)}>
+          key={result.key} onMouseDown={(event) => event.preventDefault()} onClick={() => selectResult(result)}>
           <span><b>{result.label}</b><small>{result.detail}</small></span><ArrowRight size={14} aria-hidden="true" />
         </button>)}
       </div>
@@ -348,7 +355,7 @@ function SectionView({
   onNavigate,
 }: {
   section: Section;
-  onNavigate: (section: Section) => void;
+  onNavigate: OpenSection;
 }) {
   if (section === "Overview") return <Overview onNavigate={onNavigate} />;
   if (section === "Calendar") return <CalendarWorkspace />;
@@ -391,7 +398,7 @@ function PageHeader({
   );
 }
 
-function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
+function Overview({ onNavigate }: { onNavigate: OpenSection }) {
   const { workspace } = useAppStore();
   const [shareMessage, setShareMessage] = useState("");
   const today = businessDate(workspace.business.timezone);
@@ -434,7 +441,7 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
         title={`Welcome to ${workspace.business.name}`}
         copy="Here’s what’s happening across your business today."
         action={
-          <button className="solid-action" onClick={() => onNavigate("Bookings")}>
+          <button className="solid-action" onClick={() => onNavigate("Bookings", { action: "new-booking" })}>
             <Plus size={16} />
             New booking
           </button>
@@ -525,7 +532,7 @@ function Overview({ onNavigate }: { onNavigate: (section: Section) => void }) {
             </div>
           </div>
           <div className="quick-grid">
-            <Quick icon={Plus} label="New booking" onClick={() => onNavigate("Bookings")} />
+            <Quick icon={Plus} label="New booking" onClick={() => onNavigate("Bookings", { action: "new-booking" })} />
             <Quick icon={Users} label="Add customer" onClick={() => onNavigate("Customers")} />
             <Quick icon={Sparkles} label="Create service" onClick={() => onNavigate("Services")} />
             <Quick
@@ -648,6 +655,8 @@ function AppointmentDetailsModal({ appointmentId, onClose }: { appointmentId: st
   </Modal>;
 }
 
+const localMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
 function CalendarWorkspace() {
   const { workspace, addBlockedTime, removeBlockedTime } = useAppStore();
   const [view, setView] = useState<"day" | "week" | "month">("week");
@@ -734,7 +743,52 @@ function CalendarWorkspace() {
         <div className="calendar-view-switch" role="group" aria-label="Calendar view">{(["day", "week", "month"] as const).map((option) => <button key={option} aria-pressed={view === option} className={view === option ? "active" : ""} onClick={() => setView(option)}>{option === "day" ? "Day" : option === "week" ? "Week" : "Month"}</button>)}</div>
       </div>
       {error && <div className="booking-error" role="alert">{error}</div>}
-      {view === "month" ? <div className="month-calendar panel">{days.map((day) => { const appointments = workspace.appointments.filter((item) => item.date === day && item.status !== "cancelled"); const blocks = workspace.blockedTimes.filter((item) => item.date === day); return <button key={day} type="button" className={day.slice(0, 7) === selectedDay.slice(0, 7) ? "month-date" : "month-date outside"} onClick={() => { setSelectedDay(day); setView("day"); }}><b>{new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric" })}</b><span>{appointments.length ? `${appointments.length} booking${appointments.length === 1 ? "" : "s"}` : ""}</span>{blocks.length > 0 && <small>{blocks.length} blocked</small>}</button>; })}</div> : view === "day" ? <div className="day-agenda panel"><div className="agenda-summary"><b>{selectedHours?.enabled ? `${prettyTime(selectedHours.open)}–${prettyTime(selectedHours.close)}` : "Normally closed"}</b><span>{agendaHours.length} hours shown · click an empty hour to block it</span></div>{calendarStaff.map((member) => <section key={member.id}><h2>{member.name}</h2>{member.label === "Inactive staff" && <p>Inactive staff</p>}{agendaHours.map((hour) => { const hourBookings = workspace.appointments.filter((item) => calendarStaffFor(item.staffId) === member.id && item.date === selectedDay && item.status !== "cancelled" && Number(item.time.slice(0, 2)) === hour).sort((a, b) => a.time.localeCompare(b.time)); const hourBlocks = workspace.blockedTimes.filter((item) => member.id && (!item.staffId || item.staffId === member.id) && item.date === selectedDay && Number(item.start.slice(0, 2)) === hour); const isEmpty = !hourBookings.length && !hourBlocks.length; return <div className="agenda-hour" key={hour}><time>{prettyTime(`${String(hour).padStart(2, "0")}:00`)}</time><div>{hourBookings.map((item) => <button type="button" className="calendar-event" key={item.id} onClick={() => setDetailId(item.id)} aria-label={`Open ${workspace.services.find((service) => service.id === item.serviceId)?.name ?? "appointment"} at ${prettyTime(item.time)}`}><b>{prettyTime(item.time)} · {workspace.services.find((service) => service.id === item.serviceId)?.name}</b><small>{workspace.customers.find((customer) => customer.id === item.customerId)?.name} · {item.duration} min</small></button>)}{hourBlocks.map((item) => <div className="calendar-block" key={item.id}><b>{prettyTime(item.start)}–{prettyTime(item.end)} · {item.reason}</b></div>)}{isEmpty && member.id && <button type="button" className="agenda-block-action" onClick={() => { const nextHour = Math.min(hour + 1, 23); setForm({ staffId: member.id, date: selectedDay, start: `${String(hour).padStart(2, "0")}:00`, end: `${String(nextHour).padStart(2, "0")}:00`, reason: "Unavailable" }); setError(""); setShow(true); }}>Block this hour</button>}</div></div>; })}</section>)}</div> : <div className={`team-calendar panel calendar-${view}`}>
+      {view === "month" ? <div className="month-calendar panel">{days.map((day) => { const appointments = workspace.appointments.filter((item) => item.date === day && item.status !== "cancelled"); const blocks = workspace.blockedTimes.filter((item) => item.date === day); return <button key={day} type="button" className={day.slice(0, 7) === selectedDay.slice(0, 7) ? "month-date" : "month-date outside"} onClick={() => { setSelectedDay(day); setView("day"); }}><b>{new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric" })}</b><span>{appointments.length ? `${appointments.length} booking${appointments.length === 1 ? "" : "s"}` : ""}</span>{blocks.length > 0 && <small>{blocks.length} blocked</small>}</button>; })}</div> : view === "day" ? <div className="day-agenda panel">
+        <div className="agenda-summary">
+          <b>{selectedHours?.enabled ? `${prettyTime(selectedHours.open)}–${prettyTime(selectedHours.close)}` : "Normally closed"}</b>
+          <span>{agendaHours.length} hours shown · select an empty hour to block it</span>
+        </div>
+        {calendarStaff.map((member) => {
+          const bookings = workspace.appointments.filter((item) => calendarStaffFor(item.staffId) === member.id && item.date === selectedDay && item.status !== "cancelled")
+            .sort((a, b) => a.time.localeCompare(b.time));
+          const blocks = workspace.blockedTimes.filter((item) => member.id && (!item.staffId || item.staffId === member.id) && item.date === selectedDay);
+          return <section key={member.id}>
+            <h2>{member.name}</h2>
+            {member.label === "Inactive staff" && <p>Inactive staff</p>}
+            {agendaHours.map((hour) => {
+              const begins = hour * 60;
+              const ends = begins + 60;
+              const hourBookings = bookings.filter((item) => localMinutes(item.time) >= begins && localMinutes(item.time) < ends);
+              const hourBlocks = blocks.filter((item) => localMinutes(item.start) >= begins && localMinutes(item.start) < ends);
+              const booked = bookings.some((item) => {
+                const start = localMinutes(item.time);
+                return start < ends && start + item.duration > begins;
+              });
+              const blocked = blocks.some((item) => localMinutes(item.start) < ends && localMinutes(item.end) > begins);
+              return <div className="agenda-hour" key={hour}>
+                <time>{prettyTime(`${String(hour).padStart(2, "0")}:00`)}</time>
+                <div>
+                  {hourBookings.map((item) => {
+                    const service = workspace.services.find((entry) => entry.id === item.serviceId)?.name ?? "Appointment";
+                    return <button type="button" className="calendar-event" key={item.id} onClick={() => setDetailId(item.id)} aria-label={`Open ${service} at ${prettyTime(item.time)}`}>
+                      <b>{prettyTime(item.time)} · {service}</b>
+                      <small>{workspace.customers.find((customer) => customer.id === item.customerId)?.name} · {item.duration} min</small>
+                    </button>;
+                  })}
+                  {hourBlocks.map((item) => <div className="calendar-block" key={item.id}><b>{prettyTime(item.start)}–{prettyTime(item.end)} · {item.reason}</b></div>)}
+                  {blocked && !hourBlocks.length && <span className="agenda-occupied">Blocked time continues</span>}
+                  {booked && !hourBookings.length && <span className="agenda-occupied">Appointment continues</span>}
+                  {!booked && !blocked && member.id && hour < 23 && <button type="button" className="agenda-block-action" onClick={() => {
+                    setForm({ staffId: member.id, date: selectedDay, start: `${String(hour).padStart(2, "0")}:00`, end: `${String(hour + 1).padStart(2, "0")}:00`, reason: "Unavailable" });
+                    setError("");
+                    setShow(true);
+                  }}>Block this hour</button>}
+                </div>
+              </div>;
+            })}
+          </section>;
+        })}
+      </div> : <div className={`team-calendar panel calendar-${view}`}>
         <div className="calendar-head">
           <span>Team member</span>
           {days.map((day) => (
@@ -912,7 +966,17 @@ function CalendarWorkspace() {
 
 function Bookings({ title }: { title: string }) {
   const { workspace, addAppointment, updateAppointment, rescheduleAppointment } = useAppStore();
+  const { action } = Route.useSearch();
+  const navigate = useNavigate();
   const [showForm, setShowForm] = useState(false);
+  useEffect(() => {
+    if (action !== "new-booking") return;
+    setShowForm(true);
+    void navigate({ to: "/app", search: { section: "bookings" }, replace: true });
+  }, [action, navigate]);
+  const customersById = useMemo(() => new Map(workspace.customers.map((item) => [item.id, item])), [workspace.customers]);
+  const servicesById = useMemo(() => new Map(workspace.services.map((item) => [item.id, item])), [workspace.services]);
+  const staffById = useMemo(() => new Map(workspace.staff.map((item) => [item.id, item])), [workspace.staff]);
   const [bookingNotice, setBookingNotice] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1032,11 +1096,12 @@ function Bookings({ title }: { title: string }) {
     setSlotIndex("");
     setForm((current) => ({ ...current, date }));
   };
+  const bookingQuery = search.trim().toLowerCase();
   const visibleAppointments = workspace.appointments.filter((item) => {
-    const customer = workspace.customers.find((entry) => entry.id === item.customerId);
-    const service = workspace.services.find((entry) => entry.id === item.serviceId);
-    const staff = workspace.staff.find((entry) => entry.id === item.staffId);
-    const matchesSearch = `${customer?.name ?? ""} ${customer?.email ?? ""} ${customer?.phone ?? ""} ${service?.name ?? ""} ${staff?.name ?? ""} ${item.status} ${item.source}`.toLowerCase().includes(search.trim().toLowerCase());
+    const customer = customersById.get(item.customerId);
+    const service = servicesById.get(item.serviceId);
+    const staff = item.staffId ? staffById.get(item.staffId) : undefined;
+    const matchesSearch = !bookingQuery || `${customer?.name ?? ""} ${customer?.email ?? ""} ${customer?.phone ?? ""} ${service?.name ?? ""} ${staff?.name ?? ""} ${item.status} ${item.source}`.toLowerCase().includes(bookingQuery);
     const matchesStatus = statusFilter === "all" || item.status === statusFilter;
     const matchesDate = dateFilter === "all"
       || (dateFilter === "today" && item.date === today)
@@ -1061,9 +1126,9 @@ function Bookings({ title }: { title: string }) {
     const rows = [
       ["Date", "Time", "Duration minutes", "Customer", "Email", "Phone", "Service", "Staff", "Status", "Source"],
       ...sortedAppointments.map((item) => {
-        const customer = workspace.customers.find((entry) => entry.id === item.customerId);
-        const service = workspace.services.find((entry) => entry.id === item.serviceId);
-        const staff = workspace.staff.find((entry) => entry.id === item.staffId);
+        const customer = customersById.get(item.customerId);
+        const service = servicesById.get(item.serviceId);
+        const staff = item.staffId ? staffById.get(item.staffId) : undefined;
         return [item.date, item.time, item.duration, customer?.name ?? "", customer?.email ?? "", customer?.phone ?? "", service?.name ?? "", staff?.name ?? "Unassigned", item.status, item.source];
       }),
     ];
@@ -1109,8 +1174,8 @@ function Bookings({ title }: { title: string }) {
         <div className="panel-heading"><div><h2 id="approval-heading">Awaiting approval</h2>
           <p>These requests reserve capacity until they are declined or cancelled.</p></div></div>
         {pendingRequests.map((item) => {
-          const customer = workspace.customers.find((entry) => entry.id === item.customerId);
-          const service = workspace.services.find((entry) => entry.id === item.serviceId);
+          const customer = customersById.get(item.customerId);
+          const service = servicesById.get(item.serviceId);
           return <div className="approval-row" key={item.id}>
             <div><b>{customer?.name ?? "Customer"}</b>
               <p>{service?.name ?? "Appointment"} · {formatDate(item.date)} at {prettyTime(item.time)}</p></div>
@@ -1152,9 +1217,9 @@ function Bookings({ title }: { title: string }) {
             <span>Actions</span>
           </div>
           {sortedAppointments.map((item) => {
-              const customer = workspace.customers.find((c) => c.id === item.customerId);
-              const service = workspace.services.find((s) => s.id === item.serviceId);
-              const staff = workspace.staff.find((member) => member.id === item.staffId);
+              const customer = customersById.get(item.customerId);
+              const service = servicesById.get(item.serviceId);
+              const staff = item.staffId ? staffById.get(item.staffId) : undefined;
               return (
                 <div className="data-row" key={item.id}>
                   <span className="booking-row-date">
@@ -1382,7 +1447,7 @@ function Customers() {
       setCreating(false);
     }
   };
-  const openProfile = (id: string) => {
+  const openProfile = useCallback((id: string) => {
     const customer = workspace.customers.find((item) => item.id === id);
     if (!customer) return;
     setDraft({
@@ -1397,7 +1462,14 @@ function Customers() {
     setActivityFilter("all");
     setMergeDestinationId("");
     setMergeConfirmed(false);
-  };
+  }, [workspace.customers]);
+  const { record: customerTarget } = Route.useSearch();
+  const navigateToCustomer = useNavigate();
+  useEffect(() => {
+    if (!customerTarget) return;
+    openProfile(customerTarget);
+    void navigateToCustomer({ to: "/app", search: { section: "customers" }, replace: true });
+  }, [customerTarget, navigateToCustomer, openProfile]);
   const mergeProfile = async () => {
     if (!selected || !mergeDestinationId || !mergeConfirmed) return;
     setMerging(true);
@@ -1887,12 +1959,20 @@ function Services() {
     setForm({ name: "", description: "", duration: 60, price: 100, bufferBefore: 0, bufferAfter: 0, appointmentType: "individual", capacity: 1, color: "#6d5dfc", active: true });
     setShow(true);
   };
-  const openEdit = (service: (typeof workspace.services)[number]) => {
+  const openEdit = useCallback((service: (typeof workspace.services)[number]) => {
     setEditingId(service.id);
     setError("");
     setForm({ name: service.name, description: service.description, duration: service.duration, price: service.price, bufferBefore: service.bufferBefore ?? 0, bufferAfter: service.bufferAfter ?? 0, appointmentType: service.appointmentType ?? "individual", capacity: service.capacity ?? 1, color: service.color, active: service.active });
     setShow(true);
-  };
+  }, []);
+  const { record: serviceTarget } = Route.useSearch();
+  const navigateToService = useNavigate();
+  useEffect(() => {
+    if (!serviceTarget) return;
+    const service = workspace.services.find((item) => item.id === serviceTarget);
+    if (service) openEdit(service);
+    void navigateToService({ to: "/app", search: { section: "services" }, replace: true });
+  }, [serviceTarget, navigateToService, openEdit, workspace.services]);
   const serviceValidation = !form.name.trim() ? "Enter a service name."
     : !Number.isInteger(form.duration) || form.duration < 1 ? "Duration must be a whole number of minutes."
     : !Number.isFinite(form.price) || form.price < 0 ? "Enter a price of zero or more."
@@ -3814,26 +3894,19 @@ function Analytics() {
 }
 
 function BusinessSettings() {
-  const { workspace, updateBusiness } = useAppStore();
+  const { workspace, updateBusiness, updateBookingPolicy } = useAppStore();
   const [business, setBusiness] = useState(workspace.business);
-  const [policy, setPolicy] = useState<Record<string, number | boolean | null> | null>(null);
-  const [savedPolicy, setSavedPolicy] = useState<Record<string, number | boolean | null> | null>(null);
-  const [dailyLimit, setDailyLimit] = useState<number | null>(null);
-  const [manualApproval, setManualApproval] = useState(false);
+  const savedPolicy = workspace.bookingPolicy ?? null;
+  const [policy, setPolicy] = useState(savedPolicy);
+  const [dailyLimit, setDailyLimit] = useState<number | null>(() => {
+    const limit = savedPolicy?.["maximum_appointments_per_day"];
+    return typeof limit === "number" ? limit : null;
+  });
+  const [manualApproval, setManualApproval] = useState(() => savedPolicy?.["manual_approval_required"] === true);
   const [policyError, setPolicyError] = useState("");
   const [policySaved, setPolicySaved] = useState(false);
   const [policySaving, setPolicySaving] = useState(false);
-  const [policyReload, setPolicyReload] = useState(0);
   useEffect(() => { setBusiness(workspace.business); setSaved(false); setSaveError(""); }, [workspace.business]);
-  useEffect(() => {
-    let active = true;
-    setPolicy(null);
-    setPolicyError("");
-    invokeBackend<{ settings: Record<string, number | boolean | null> }>("get_workspace_snapshot", { p_business_id: workspace.business.id })
-      .then((snapshot) => { if (active) { setPolicy(snapshot.settings); setSavedPolicy(snapshot.settings); setDailyLimit(typeof snapshot.settings["maximum_appointments_per_day"] === "number" ? snapshot.settings["maximum_appointments_per_day"] : null); setManualApproval(snapshot.settings["manual_approval_required"] === true); } })
-      .catch((caught) => { if (active) setPolicyError(caught instanceof Error ? caught.message : "Booking policy could not be loaded."); });
-    return () => { active = false; };
-  }, [workspace.business.id, policyReload]);
   const policyFields = [
     { key: "slot_interval_minutes", label: "Slot interval (minutes)", min: 5, max: 120 },
     { key: "minimum_notice_minutes", label: "Minimum booking notice (minutes)", min: 0, max: 525600 },
@@ -3845,9 +3918,9 @@ function BusinessSettings() {
     if (!policy) return;
     setPolicySaving(true); setPolicySaved(false); setPolicyError("");
     try {
-      const values = { ...Object.fromEntries(policyFields.map(({ key }) => [key, policy[key]])), maximum_appointments_per_day: dailyLimit, manual_approval_required: manualApproval };
-      const updated = await invokeBackend<Record<string, number | boolean | null>>("mutate_workspace", { p_business_id: workspace.business.id, p_entity: "business_settings", p_operation: "update", p_values: values });
-      setPolicy(updated); setSavedPolicy(updated); setDailyLimit(typeof updated["maximum_appointments_per_day"] === "number" ? updated["maximum_appointments_per_day"] : null); setManualApproval(updated["manual_approval_required"] === true); setPolicySaved(true);
+      const values = { ...Object.fromEntries(policyFields.map(({ key }) => [key, policy[key] ?? null])), maximum_appointments_per_day: dailyLimit, manual_approval_required: manualApproval };
+      const updated = await updateBookingPolicy(values);
+      setPolicy(updated); setDailyLimit(typeof updated["maximum_appointments_per_day"] === "number" ? updated["maximum_appointments_per_day"] : null); setManualApproval(updated["manual_approval_required"] === true); setPolicySaved(true);
     } catch (caught) { setPolicyError(caught instanceof Error ? caught.message : "Booking policy could not be saved."); }
     finally { setPolicySaving(false); }
   };
@@ -3966,12 +4039,12 @@ function BusinessSettings() {
         <section className="panel settings-form" id="booking-rules">
           <h2>Booking rules</h2>
           <p>These limits apply to new bookings and customer changes. Enter zero minutes to allow an action until its appointment starts.</p>
-          {!policy && !policyError && <p role="status">Loading booking rules…</p>}
+          {!policy && !policyError && <p role="status">Booking rules are unavailable. Reload the workspace to try again.</p>}
           {policy && <div className="policy-summary" aria-label="Current booking policy summary"><span>Book up to <b>{String(policy["maximum_advance_days"])} days</b> ahead</span><span><b>{manualApproval ? "Approval required" : "Instant confirmation"}</b></span><span>{dailyLimit === null ? <b>No daily limit</b> : <>Up to <b>{dailyLimit} appointments/day</b></>}</span></div>}
           {policy && <div className="field-pair">{policyFields.map(({ key, label, min, max }) => <label key={key}>{label}<input type="number" min={min} max={max} step="1" value={typeof policy[key] === "number" ? policy[key] : ""} onChange={(event) => setPolicy((current) => current ? { ...current, [key]: event.target.value === "" ? NaN : Number(event.target.value) } : current)} /></label>)}</div>}
           {policy && <><label>Maximum appointments per day <small>Leave blank when there is no daily limit.</small><input type="number" min="1" max="1000" step="1" value={dailyLimit ?? ""} onChange={(event) => setDailyLimit(event.target.value === "" ? null : Number(event.target.value))} /></label><label className="editor-checkbox"><input type="checkbox" checked={manualApproval} onChange={(event) => setManualApproval(event.target.checked)} /> Require manual approval for new bookings</label><p className="field-help">Pending requests reserve their slot until you approve or decline them.</p></>}
           {policy && <div className="settings-actions">{policyDirty && <button type="button" className="secondary-action" onClick={resetPolicy}>Discard changes</button>}<button type="button" className="solid-action" disabled={policySaving || invalidPolicy || !policyDirty} onClick={() => void savePolicy()}>{policySaving ? "Saving…" : "Save booking rules"}</button></div>}
-          {policyError && <div className="settings-error" role="alert"><span>{policyError}</span><button type="button" className="secondary-action" onClick={() => setPolicyReload((value) => value + 1)}>Retry</button></div>}
+          {policyError && <div className="settings-error" role="alert">{policyError}</div>}
           {policySaved && <p role="status">Booking rules saved.</p>}
         </section>
       </div>

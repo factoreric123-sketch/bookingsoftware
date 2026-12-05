@@ -21,7 +21,8 @@ export type AiReceptionist = { name: string; greeting: string; transferPhone: st
 export type CallLog = { id: string; caller: string; startedAt: string; durationSeconds: number; outcome: "booked" | "message" | "transferred"; summary: string; appointmentId?: string; sandbox: true };
 export type BlockedTime = { id: string; staffId?: string; date: string; start: string; end: string; reason: string; createdAt: string };
 export type WorkspaceLocation = { id: string; name: string; timezone: string };
-export type Workspace = { business: Business; locations: WorkspaceLocation[]; memberRole: "owner" | "manager" | "staff"; memberPermissions: Record<string, boolean>; members: MemberAccess[]; services: Service[]; customers: Customer[]; appointments: Appointment[]; blockedTimes: BlockedTime[]; integrations: Integration[]; staff: Staff[]; forms: BusinessForm[]; formSubmissions: FormSubmission[]; workflows: Workflow[]; invoices: Invoice[]; aiReceptionist: AiReceptionist; callLogs: CallLog[] };
+export type BookingPolicy = Record<string, number | boolean | null>;
+export type Workspace = { business: Business; bookingPolicy?: BookingPolicy | null; locations: WorkspaceLocation[]; memberRole: "owner" | "manager" | "staff"; memberPermissions: Record<string, boolean>; members: MemberAccess[]; services: Service[]; customers: Customer[]; appointments: Appointment[]; blockedTimes: BlockedTime[]; integrations: Integration[]; staff: Staff[]; forms: BusinessForm[]; formSubmissions: FormSubmission[]; workflows: Workflow[]; invoices: Invoice[]; aiReceptionist: AiReceptionist; callLogs: CallLog[] };
 
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const defaultHours = Object.fromEntries(days.map((day, index) => [day, { open: "09:00", close: "17:00", enabled: index < 5 }])) as Business["hours"];
@@ -84,6 +85,7 @@ type Store = {
   isLoading: boolean;
   loadError: string;
   updateBusiness: (patch: Partial<Business>) => Promise<void>;
+  updateBookingPolicy: (values: BookingPolicy) => Promise<BookingPolicy>;
   addService: (service: Omit<Service, "id">) => Promise<Service>;
   updateService: (id: string, patch: Partial<Service>) => Promise<void>;
   addCustomer: (customer: Omit<Customer, "id" | "createdAt">, source?: "manual" | "import") => Promise<Customer>;
@@ -146,6 +148,7 @@ function mapSnapshot(snapshot: any): Workspace {
   const blockedTimes = (snapshot.blocked_times ?? []).map((item: any): BlockedTime => { const start = zonedParts(item.starts_at, business.timezone ?? "America/New_York"); const end = zonedParts(item.ends_at, business.timezone ?? "America/New_York"); return { id: item.id, staffId: item.staff_id ?? undefined, date: start.date, start: start.time, end: end.time, reason: item.reason, createdAt: item.created_at }; });
   return {
     memberRole: snapshot.membership?.role ?? "staff",
+    bookingPolicy: snapshot.settings ?? null,
     memberPermissions: Object.fromEntries(Object.entries(snapshot.membership ?? {}).filter(([key]) => key.startsWith("can_")).map(([key, value]) => [key, value === true])),
     members: (snapshot.team_members ?? []).filter((item: any) => item.id).map((item: any): MemberAccess => ({ id: item.id, userId: item.user_id, name: item.display_name || snapshot.staff?.find((profile: any) => profile.user_id === item.user_id)?.display_name || "Team member", role: item.role, active: item.active, allLocations: item.all_locations, rowVersion: Number(item.row_version), permissions: Object.fromEntries(Object.entries(item).filter(([key]) => key.startsWith("can_")).map(([key, value]) => [key, value === true])) })),
     business: { id: business.id, name: business.name, slug: business.slug, industry: business.industry, email: business.email ?? "", phone: business.phone_e164 ?? "", address: [location.address_line1, location.address_line2, location.city, location.region, location.postal_code].filter(Boolean).join(", "), timezone: business.timezone, currency: business.currency, defaultLocationId: location.id, accent: business.accent_color, setupComplete: Boolean(business.setup_completed_at), bookingPagePublished: (snapshot.booking_pages ?? []).some((page: any) => page.status === "published" && Boolean(page.published_at)), hours: hourMap },
@@ -201,6 +204,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     isLoading,
     loadError,
     updateBusiness: async (patch) => { await invokeBackend("mutate_workspace", { p_business_id: workspace.business.id, p_entity: "business", p_operation: "update", p_id: workspace.business.id, p_values: { name: patch.name, industry: patch.industry, email: patch.email, phone_e164: patch.phone } }); setWorkspace((current) => ({ ...current, business: { ...current.business, ...patch } })); },
+    updateBookingPolicy: async (values) => {
+      const businessId = workspace.business.id;
+      const updated = await invokeBackend<BookingPolicy>("mutate_workspace", {
+        p_business_id: businessId, p_entity: "business_settings", p_operation: "update", p_values: values,
+      });
+      setWorkspace((current) => current.business.id === businessId ? { ...current, bookingPolicy: updated } : current);
+      return updated;
+    },
     addService: async (input) => { const service = { ...input, id: crypto.randomUUID() }; await invokeBackend("mutate_workspace", { p_business_id: workspace.business.id, p_entity: "service", p_operation: "insert", p_id: service.id, p_values: { name: service.name, description: service.description, duration_minutes: service.duration, price_minor: Math.round(service.price * 100), currency: workspace.business.currency ?? "USD", color: service.color, active: service.active, buffer_before_minutes: service.bufferBefore ?? 0, buffer_after_minutes: service.bufferAfter ?? 0, appointment_type: service.appointmentType ?? "individual", capacity: service.appointmentType === "group" ? service.capacity ?? 1 : 1, location_id: workspace.business.defaultLocationId, staff_ids: workspace.staff.filter((member) => member.active).map((member) => member.id) } }); setWorkspace((current) => ({ ...current, services: [...current.services, service] })); return service; },
     updateService: async (id, patch) => { await invokeBackend("mutate_workspace", { p_business_id: workspace.business.id, p_entity: "service", p_operation: "update", p_id: id, p_values: { name: patch.name, description: patch.description, duration_minutes: patch.duration, price_minor: patch.price === undefined ? undefined : Math.round(patch.price * 100), color: patch.color, active: patch.active, buffer_before_minutes: patch.bufferBefore, buffer_after_minutes: patch.bufferAfter, capacity: patch.appointmentType === "group" ? patch.capacity : undefined } }); setWorkspace((current) => ({ ...current, services: current.services.map((service) => service.id === id ? { ...service, ...patch } : service) })); },
     addCustomer: async (input, source = "manual") => { const customer = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() }; await invokeBackend("mutate_workspace", { p_business_id: workspace.business.id, p_entity: "customer", p_operation: "insert", p_id: customer.id, p_values: { full_name: customer.name, email: customer.email || null, phone_e164: customer.phone || null, source } }); setWorkspace((current) => ({ ...current, customers: [...current.customers, { ...customer, notes: "", tags: [] }] })); if (customer.notes || customer.tags.length) { try { await invokeBackend("save_customer_profile", { p_business_id: workspace.business.id, p_customer_id: customer.id, p_note: customer.notes, p_tags: customer.tags }); } catch (caught) { throw new Error(`Customer was created, but notes or tags could not be saved: ${caught instanceof Error ? caught.message : "Unknown error"}`); } } setWorkspace((current) => ({ ...current, customers: current.customers.map((item) => item.id === customer.id ? customer : item) })); return customer; },
